@@ -1,6 +1,7 @@
 import { createFileRoute, useNavigate } from "@tanstack/react-router";
 import { useEffect, useState } from "react";
 import { AppShell } from "@/components/app-shell";
+import { ApiKeysPanel } from "@/components/api-keys-panel";
 import { PatchTemplateEditor, type PatchSample } from "@/components/patch-template-editor";
 import { accountStatus, changeEmail, changePassword } from "@/lib/auth/account.functions";
 import { DEFAULT_PATCH_TEMPLATE, type PatchLineTemplate } from "@/lib/sheets/patch-template";
@@ -136,6 +137,7 @@ function AccountPage() {
           </div>
         </section>
       ) : null}
+      {!forced ? <ApiKeysPanel /> : null}
     </AppShell>
   );
 }

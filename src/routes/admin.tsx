@@ -3,6 +3,7 @@ import { useEffect, useState } from "react";
 import { AppShell } from "@/components/app-shell";
 import { HelpPane } from "@/components/ui/kit";
 import { HELP } from "@/lib/help/copy";
+import { ApiKeysPanel } from "@/components/api-keys-panel";
 import { DatabasePanel } from "@/components/admin/database-panel";
 import { DevicesPanel } from "@/components/admin/devices-panel";
 import { UsersPanel } from "@/components/admin/users-panel";
@@ -13,7 +14,7 @@ import { useCurrentUserState } from "@/lib/auth/use-current-user";
 
 export const Route = createFileRoute("/admin")({ component: AdminPage });
 
-type Tab = "users" | "devices" | "database" | "audit";
+type Tab = "users" | "devices" | "database" | "audit" | "keys";
 
 function AdminPage() {
   const { user, isPending } = useCurrentUserState();
@@ -72,6 +73,7 @@ function AdminPage() {
                 ["devices", "Devices"],
                 ["database", "Database"],
                 ["audit", "Audit"],
+                ["keys", "API keys"],
               ] as const
             ).map(([id, label]) => (
               <button
@@ -87,6 +89,12 @@ function AdminPage() {
           {tab === "users" ? <UsersPanel you={user.primaryEmail || ""} /> : null}
           {tab === "devices" ? <DevicesPanel /> : null}
           {tab === "database" ? <DatabasePanel /> : null}
+          {tab === "keys" ? (
+            <div className="max-w-xl">
+              <p className="mt-6 text-sm text-muted">These keys read your shows. They do not read anyone else's.</p>
+              <ApiKeysPanel />
+            </div>
+          ) : null}
           {tab === "audit" ? (
             <div className="mt-6 overflow-x-auto">
               <input
