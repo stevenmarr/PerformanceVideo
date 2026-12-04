@@ -2,6 +2,7 @@
  * Read-only HTTP API. A valid key selects the user. The path never picks a user.
  */
 
+import type { PatchLineTemplate } from "../sheets/patch-template.ts";
 import { presentedApiKey } from "./keys.ts";
 import { buildShow, patchLines, type DesignSummary, type ShowSource } from "./show.ts";
 
@@ -33,6 +34,12 @@ export function readApiPath(url: string): string {
   const at = pathname.indexOf("/api/v1");
   if (at < 0) return pathname;
   return pathname.slice(at + "/api/v1".length) || "/";
+}
+
+function templateOverride(request: Request): PatchLineTemplate | null {
+  const raw = new URL(request.url).searchParams.get("template");
+  if (!raw || !raw.trim()) return null;
+  return { source: raw.slice(0, 800), separator: "", destination: "" };
 }
 
 function linksFor(id: number) {
@@ -84,7 +91,8 @@ export async function handleReadApi(request: Request, store: ReadStore): Promise
     }
     const show = await store.loadShow(auth.userId, id);
     if (!show) return json(404, { error: "not_found", message: "That design was not found." });
-    const document = buildShow(show);
+    const override = templateOverride(request);
+    const document = buildShow(show, override);
     if (parts.length === 2) {
       return json(200, {
         design: document.design,

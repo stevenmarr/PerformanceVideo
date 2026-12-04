@@ -85,8 +85,14 @@ describe("read API", () => {
     const lines = await call(api, "/api/v1/designs/12/patch-lines", { token: SAMPLE_TOKEN });
     assert.equal(lines.headers.get("content-type"), "text/plain; charset=utf-8");
     const text = await lines.text();
-    assert.match(text, /^Camera 2 SDI Out \(3G-SDI\) -> Blackmagic Design/);
-    assert.match(text, /SDI Out 3 \(12G-SDI\) -> Sony PVM HDMI In \(HDMI\)\n$/);
+    assert.match(text, /^Panasonic AW-HE130 Output 1 \(3G-SDI\) -> Blackmagic Design/);
+    assert.match(text, /Output 3 \(12G-SDI\) -> Sony PVM Input 1 \(HDMI\)\n$/);
+    const custom = await call(
+      api,
+      `/api/v1/designs/12/patch-lines?template=${encodeURIComponent("<Src Unit ID> <Src Signal> => <Dst Unit ID>")}`,
+      { token: SAMPLE_TOKEN },
+    );
+    assert.match(await custom.text(), /^Camera 2 3G-SDI => SWI-1\n/);
 
     const one = await (await call(api, "/api/v1/designs/12", { token: SAMPLE_TOKEN })).json();
     assert.equal(one.links.summary, "/api/v1/designs/12/summary");

@@ -41,7 +41,7 @@ describe("show summary", () => {
     assert.equal(cable.destination.signal, "12G-SDI");
     assert.equal(
       cable.line,
-      "Camera 2 SDI Out (3G-SDI) -> Blackmagic Design ATEM 2 M/E Constellation 4K SDI In 4 (12G-SDI)",
+      "Panasonic AW-HE130 Output 1 (3G-SDI) -> Blackmagic Design ATEM 2 M/E Constellation 4K Input 4 (12G-SDI)",
     );
   });
 
@@ -68,7 +68,7 @@ describe("show summary", () => {
 
   it("puts the same lines in the plain-text patch", () => {
     const text = patchLines(show);
-    assert.match(text, /^Camera 2 SDI Out \(3G-SDI\) -> /);
+    assert.match(text, /^Panasonic AW-HE130 Output 1 \(3G-SDI\) -> /);
     assert.equal(text.endsWith("\n"), true);
     assert.equal(show.schema, "pvllc.show/1.0.0");
     assert.equal(show.design.event, "JPM");

@@ -5,6 +5,7 @@ import { asDrawingFile } from "@/lib/drawing";
 import { migratePorts } from "@/lib/network/schema";
 import { fromSql } from "@/lib/queryable";
 import type { ReadStore } from "./handle.ts";
+import type { PatchLineTemplate } from "../sheets/patch-template.ts";
 import { isoStamp, lookupApiKey, noteApiKeyUse } from "./keys.ts";
 import { summarizeDesign, type GearPin, type GearRecord, type ShowSource } from "./show.ts";
 
@@ -113,6 +114,23 @@ export const sqlReadStore: ReadStore = {
     `;
     const row = rows[0];
     if (!row) return null;
-    return showFrom(row, await equipmentFor(userId));
+    const show = showFrom(row, await equipmentFor(userId));
+    return { ...show, accountTemplate: await accountTemplate(userId) };
   },
 };
+
+async function accountTemplate(userId: string): Promise<PatchLineTemplate | null> {
+  const sql = await getSql();
+  const rows = await sql<{ source_template: string; separator_text: string; destination_template: string }>`
+    select source_template, separator_text, destination_template
+    from patch_line_templates
+    where user_id = ${userId}
+  `;
+  const row = rows[0];
+  if (!row) return null;
+  return {
+    source: row.source_template,
+    separator: row.separator_text,
+    destination: row.destination_template,
+  };
+}

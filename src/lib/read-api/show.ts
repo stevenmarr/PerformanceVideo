@@ -5,7 +5,8 @@
 
 import type { DrawingFile, DrawingNode } from "../drawing.ts";
 import { migratePorts, type NetworkPort } from "../network/schema.ts";
-import { formatConnectionLine, patchDeviceName } from "../sheets/connection-line.ts";
+import { formatCable } from "../patch-edit.ts";
+import { DEFAULT_PATCH_TEMPLATE, renderPatchLine, type PatchLineTemplate } from "../sheets/patch-template.ts";
 import { jackName } from "../sheets/jacks.ts";
 
 export const SHOW_SCHEMA = "pvllc.show/1.0.0";
@@ -35,6 +36,8 @@ export type ShowSource = {
   updatedAt: string;
   graph: DrawingFile;
   equipment: GearRecord[];
+  /** Account default. A show's own patchLine wins. */
+  accountTemplate?: PatchLineTemplate | null;
 };
 
 export type DesignSummary = {
@@ -205,16 +208,25 @@ function controlOf(node: DrawingNode, gear: GearRecord | undefined): ApiControl[
     }));
 }
 
-function deviceName(node: DrawingNode, gear: GearRecord | undefined): string {
-  return patchDeviceName({
-    label: node.unitId,
-    manufacturer: gear?.manufacturer,
-    model: gear?.model,
-    deviceType: gear?.deviceType,
-  });
+function automaticUnit(unitId: string, deviceType: string): boolean {
+  const text = unitId.trim();
+  const match = /^([A-Z0-9]{1,4})-(\d+)$/.exec(text);
+  if (!match) return false;
+  const prefix = deviceType.trim().slice(0, 3).toUpperCase();
+  if (!prefix) return /^[A-Z]{2,4}-\d+$/.test(text);
+  return match[1] === prefix;
 }
 
-export function buildShow(source: ShowSource): ShowDocument {
+function deviceName(node: DrawingNode, gear: GearRecord | undefined): string {
+  const label = clean(node.unitId);
+  const maker = clean(gear?.manufacturer);
+  const shown = /^unbranded$/i.test(maker) ? "" : maker;
+  const product = [shown, clean(gear?.model)].filter(Boolean).join(" ");
+  if (label && !automaticUnit(label, gear?.deviceType ?? "")) return label;
+  return product || label;
+}
+
+export function buildShow(source: ShowSource, templateOverride?: PatchLineTemplate | null): ShowDocument {
   const gearById = new Map(source.equipment.map((item) => [item.id, item]));
   const devices: ApiDevice[] = source.graph.nodes.map((node) => {
     const gear = gearById.get(node.equipmentId);
@@ -250,27 +262,43 @@ export function buildShow(source: ShowSource): ShowDocument {
     };
   }
 
+  const template = templateOverride ?? source.graph.patchLine ?? source.accountTemplate ?? DEFAULT_PATCH_TEMPLATE;
   const connections: ApiConnection[] = source.graph.edges.map((edge) => {
     const sourceEnd = endOf(edge.source, edge.sourceHandle, "");
     const destination = endOf(edge.target, edge.targetHandle, "");
-    const line = formatConnectionLine(
-      {
-        label: byNode.get(edge.source)?.unitId,
-        manufacturer: gearById.get(byNode.get(edge.source)?.equipmentId ?? -1)?.manufacturer,
-        model: gearById.get(byNode.get(edge.source)?.equipmentId ?? -1)?.model,
-        deviceType: gearById.get(byNode.get(edge.source)?.equipmentId ?? -1)?.deviceType,
+    const sourceNode = byNode.get(edge.source);
+    const destNode = byNode.get(edge.target);
+    const sourceGear = sourceNode ? gearById.get(sourceNode.equipmentId) : undefined;
+    const destGear = destNode ? gearById.get(destNode.equipmentId) : undefined;
+    const sourcePin = sourceGear?.pins.find((pin) => pin.id === edge.sourceHandle);
+    const destPin = destGear?.pins.find((pin) => pin.id === edge.targetHandle);
+    const line = renderPatchLine(template, {
+      source: {
+        label: sourceNode?.unitId,
+        manufacturer: sourceGear?.manufacturer,
+        model: sourceGear?.model,
+        deviceType: sourceGear?.deviceType,
         port: sourceEnd.port,
+        portNumber: sourceEnd.portNumber,
+        direction: sourcePin?.direction,
         signal: sourceEnd.signal,
+        notes: sourceNode?.specialNotes,
       },
-      {
-        label: byNode.get(edge.target)?.unitId,
-        manufacturer: gearById.get(byNode.get(edge.target)?.equipmentId ?? -1)?.manufacturer,
-        model: gearById.get(byNode.get(edge.target)?.equipmentId ?? -1)?.model,
-        deviceType: gearById.get(byNode.get(edge.target)?.equipmentId ?? -1)?.deviceType,
+      destination: {
+        label: destNode?.unitId,
+        manufacturer: destGear?.manufacturer,
+        model: destGear?.model,
+        deviceType: destGear?.deviceType,
         port: destination.port,
+        portNumber: destination.portNumber,
+        direction: destPin?.direction,
         signal: destination.signal,
+        notes: destNode?.specialNotes,
       },
-    );
+      cable: formatCable(edge.cableType ?? "", edge.length ?? "", edge.throwdown ?? ""),
+      cableId: edge.id,
+      location: source.graph.title.location,
+    }).text;
     return { id: edge.id, line, source: sourceEnd, destination };
   });
 

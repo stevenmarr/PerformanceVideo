@@ -113,7 +113,7 @@ curl -s -H "Authorization: Bearer pv_your_key_here" \
   "connections": [
     {
       "id": "cable-cam",
-      "line": "Camera 2 SDI Out (3G-SDI) -> Blackmagic Design ATEM 2 M/E Constellation 4K SDI In 4 (12G-SDI)",
+      "line": "Panasonic AW-HE130 Output 1 (3G-SDI) -> Blackmagic Design ATEM 2 M/E Constellation 4K Input 4 (12G-SDI)",
       "source": {
         "deviceId": "box-cam",
         "device": "Camera 2",
@@ -160,6 +160,16 @@ curl -s -H "Authorization: Bearer pv_your_key_here" \
 
 The live document includes every port, not only the patched ones. An open input has `"patchedFrom": null`. An open output has `"feeds": null`. A converter keeps a different signal on each end.
 
+The `line` on each connection, and the plain-text patch, use the patch-line template from Account, or the show's own template when it has one. See `docs/patch-line.md`.
+
+A request can try a different sentence without saving it. Put the whole line in `template`, and mark each end with `Src` or `Dst`:
+
+```bash
+curl -s -G -H "Authorization: Bearer pv_your_key_here" \
+  --data-urlencode "template=<Src Unit ID> <Src Signal> => <Dst Model>" \
+  https://performance-video.com/diagram/api/v1/designs/12/patch-lines
+```
+
 Plain text, one cable per line, ready to paste into a prompt:
 
 ```bash
@@ -168,7 +178,7 @@ curl -s -H "Authorization: Bearer pv_your_key_here" \
 ```
 
 ```text
-Camera 2 SDI Out (3G-SDI) -> Blackmagic Design ATEM 2 M/E Constellation 4K SDI In 4 (12G-SDI)
+Panasonic AW-HE130 Output 1 (3G-SDI) -> Blackmagic Design ATEM 2 M/E Constellation 4K Input 4 (12G-SDI)
 Blackmagic Design ATEM 2 M/E Constellation 4K SDI Out 3 (12G-SDI) -> Sony PVM HDMI In (HDMI)
 ```
 
