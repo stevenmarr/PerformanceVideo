@@ -1,9 +1,11 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 import {
+  consumeDrawingOpen,
   lastDrawingStorageKey,
   pickOpenDrawing,
   readLastDrawingId,
+  stageDrawingOpen,
   writeLastDrawingId,
 } from "./drawing-open.ts";
 
@@ -45,5 +47,15 @@ describe("last drawing memory", () => {
     assert.equal(pickOpenDrawing(list, null)?.id, 2);
     assert.equal(pickOpenDrawing([{ id: 1, templateKey: "solventum" }], null)?.id, 1);
     assert.equal(pickOpenDrawing([], 3), undefined);
+  });
+
+  it("opens a chosen show or a blank one, once", () => {
+    const storage = memoryStorage();
+    assert.equal(consumeDrawingOpen(storage), null);
+    stageDrawingOpen(storage, 2);
+    assert.equal(consumeDrawingOpen(storage), 2);
+    assert.equal(consumeDrawingOpen(storage), null);
+    stageDrawingOpen(storage, "blank");
+    assert.equal(consumeDrawingOpen(storage), "blank");
   });
 });

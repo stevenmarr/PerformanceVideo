@@ -9,7 +9,6 @@ import { createPortal } from "react-dom";
 import {
   Background,
   ConnectionLineType,
-  Controls,
   MiniMap,
   ReactFlow,
   ViewportPortal,
@@ -34,17 +33,19 @@ import { GearNodeCard, gearNodeSize, jackOffset } from "@/components/gear-node";
 import { DevicePalette } from "@/components/device-palette";
 import { LibraryPicker } from "@/components/library-picker";
 import { SystemBuilder, type BuilderSave } from "@/components/system-builder";
-import { Button, EmptyState, HelpPane } from "@/components/ui/kit";
-import { InstanceDock } from "@/components/instance-dock";
+import { Button, Dialog, EmptyState, HelpPane } from "@/components/ui/kit";
 import { JackConnectionLine, OrthogonalCable, RouteBoxContext, RouteContext } from "@/components/orthogonal-edge";
-import { instanceDockSide } from "@/lib/layout/instance-dock";
+import { GearColumns, GearRail } from "@/components/workspace/gear-rail";
+import { InspectorPanel, type InspectorSelection } from "@/components/workspace/inspector-panel";
+import { ReviewTabs } from "@/components/workspace/review-tabs";
+import { WorkspaceBar } from "@/components/workspace/workspace-bar";
+import { CableFields } from "@/components/workspace/cable-fields";
+import { CANVAS_SHORTCUTS, reviewFromKey, type ReviewTab } from "@/lib/layout/workspace";
 import { groupFrameBox, GROUP_LABEL_INSET } from "@/lib/layout/group-label";
 import { placeClearOf, type ScreenRect } from "@/lib/layout/place-clear";
 import { offsetFrom, resolvePlacePosition, type LastPlaced } from "@/lib/layout/placement";
 import {
   SYSTEMS_CUSTOM,
-  equipmentOfType,
-  equipmentTypeNames,
   syncSystemInstances,
   systemUpdateHint,
 } from "@/lib/system-sync";
@@ -523,11 +524,15 @@ export function FlowCanvas({
   const attrAnchor = useRef<HTMLSpanElement>(null);
 
   const signalColors = useMemo(() => signalMap(catalog), [catalog]);
-  const [commandSlot, setCommandSlot] = useState<HTMLElement | null>(null);
   const [gearBar, setGearBar] = useState(false);
+  const [railOpen, setRailOpen] = useState(() => typeof window === "undefined" || window.innerWidth >= 1100);
+  const [inspectorOpen, setInspectorOpen] = useState(() => typeof window === "undefined" || window.innerWidth >= 1100);
+  const [printRequest, setPrintRequest] = useState(0);
+  const saveRef = useRef<() => void>(() => undefined);
+  const reviewRef = useRef<(tab: ReviewTab) => void>(() => undefined);
+  const fitRef = useRef<() => void>(() => undefined);
 
   useEffect(() => {
-    setCommandSlot(document.getElementById("shell-commands"));
     setGearBar(window.localStorage.getItem("pv-gear-bar") === "show");
   }, []);
 
@@ -593,6 +598,7 @@ export function FlowCanvas({
       at?: { x: number; y: number },
       origin?: string,
     ) => {
+      if (readOnly) return;
       checkpointRef.current("place");
       const same = nodes.filter((node) => node.data.equipmentId === item.id);
       const stamp = `${item.deviceType.slice(0, 3).toUpperCase()}-${same.length + 1}`;
@@ -606,6 +612,7 @@ export function FlowCanvas({
       const node: EquipmentNode = {
         id: `box-${item.id}-${Date.now()}`,
         type: "equipment",
+        selected: true,
         position,
         data: {
           equipmentId: item.id,
@@ -624,10 +631,11 @@ export function FlowCanvas({
         },
       };
       lastPlacedRef.current = { ...position, width: sized.width, height: sized.height, origin: origin ?? lastPlacedRef.current?.origin ?? null };
-      setNodes((current) => [...current, node]);
-      setHint(`${item.manufacturer} ${item.model} placed as ${stamp}.`);
+      setNodes((current) => [...current.map((existing) => ({ ...existing, selected: false })), node]);
+      setInspectorOpen(true);
+      setHint(`${item.manufacturer} ${item.model} placed as ${stamp}. Name it in the inspector.`);
     },
-    [catalog.deviceTypes, nodes, setNodes, signalColors],
+    [catalog.deviceTypes, nodes, readOnly, setNodes, signalColors],
   );
 
   function isTypingTarget(event: KeyboardEvent) {
@@ -673,12 +681,36 @@ export function FlowCanvas({
 
   useEffect(() => {
     function onKey(event: KeyboardEvent) {
-      if (isTypingTarget(event)) return;
       const key = event.key.toLowerCase();
+      if ((event.metaKey || event.ctrlKey) && key === "s") {
+        event.preventDefault();
+        if (!readOnly) saveRef.current();
+        return;
+      }
+      if (isTypingTarget(event)) return;
       if ((event.metaKey || event.ctrlKey) && key === "k") {
         event.preventDefault();
         setPaletteOpen(true);
         return;
+      }
+      if (!event.metaKey && !event.ctrlKey && !event.altKey) {
+        const review = reviewFromKey(event.key);
+        if (review) {
+          event.preventDefault();
+          reviewRef.current(review);
+          return;
+        }
+        if (key === "f") {
+          event.preventDefault();
+          fitRef.current();
+          return;
+        }
+        if (key === "g") {
+          event.preventDefault();
+          setRailOpen(true);
+          window.setTimeout(() => document.getElementById("gear-search")?.focus(), 40);
+          return;
+        }
       }
       if ((event.metaKey || event.ctrlKey) && key === "d") {
         event.preventDefault();
@@ -721,6 +753,7 @@ export function FlowCanvas({
     cableStyle: CableStyle;
   } | null>(null);
   const flowRef = useRef<ReactFlowInstance<EquipmentNode, CableEdge> | null>(null);
+  fitRef.current = () => flowRef.current?.fitView();
   const nodesRef = useRef(nodes);
   const edgesRef = useRef(edges);
   const groupsRef = useRef(showGroups);
@@ -854,16 +887,6 @@ export function FlowCanvas({
 
   const selectedNodes = nodes.filter((node) => node.selected);
   const selectedEdges = edges.filter((edge) => edge.selected);
-  const removeLabel =
-    selectedNodes.length === 1
-      ? `Remove ${selectedNodes[0].data.unitId || "box"}`
-      : selectedNodes.length > 1
-        ? `Remove ${selectedNodes.length}`
-        : selectedEdges.length === 1
-          ? "Remove cable"
-          : selectedEdges.length > 1
-            ? `Remove ${selectedEdges.length} cables`
-            : "Remove";
 
   const removeIds = useCallback(
     (nodeIds: string[], edgeIds: string[]) => {
@@ -1301,6 +1324,7 @@ export function FlowCanvas({
   async function save() {
     await flushSave({ quiet: false });
   }
+  saveRef.current = () => void save();
 
   useEffect(() => {
     mountedRef.current = true;
@@ -1480,19 +1504,32 @@ export function FlowCanvas({
     }, 400);
     setNodes((current) => current.map((item) => ({ ...item, selected: item.id === nodeId })));
     setSheet("draw");
+    setNetworkOpen(false);
+    setSignalOpen(false);
+    setRulesOpen(false);
     setPatchPop(null);
     setMenu(null);
+    setInspectorOpen(true);
     setHint("Edit the unit ID, IP, or notes for this box.");
     requestAnimationFrame(() => {
       document.querySelector<HTMLInputElement>('form[aria-label="This instance"] input')?.focus();
     });
   }
 
+  function openReview(tab: ReviewTab) {
+    setNetworkOpen(tab === "network");
+    setSignalOpen(tab === "signal");
+    setRulesOpen(tab === "check");
+    setSheet(tab === "patch" || tab === "pull" ? tab : "draw");
+    if (tab !== "signal") setActiveEdges([]);
+  }
+  reviewRef.current = openReview;
+
   function openPatchPage(label: string, nodeIds: string[]) {
     setPatchFocus({ label, nodeIds });
-    setSheet("patch");
     setPatchPop(null);
     setMenu(null);
+    openReview("patch");
   }
 
   function openInside(node: EquipmentNode) {
@@ -1613,7 +1650,7 @@ export function FlowCanvas({
     };
   }, [applySelection]);
 
-  const active = selectedNodes.length === 1 ? selectedNodes[0] : null;
+  const active = selectedNodes.length === 1 && selectedEdges.length === 0 ? selectedNodes[0] : null;
   const [viewportWidth, setViewportWidth] = useState(() => (typeof window === "undefined" ? 1024 : window.innerWidth));
   useEffect(() => {
     const apply = () => setViewportWidth(window.innerWidth);
@@ -1621,7 +1658,6 @@ export function FlowCanvas({
     window.addEventListener("resize", apply);
     return () => window.removeEventListener("resize", apply);
   }, []);
-  const dockSide = instanceDockSide(viewportWidth);
   const canvasFrame = useRef<HTMLDivElement>(null);
   const focusIds = patchFocus ? new Set(patchFocus.nodeIds) : null;
   const patchEdges = focusIds ? edges.filter((edge) => focusIds.has(edge.source) || focusIds.has(edge.target)) : edges;
@@ -1770,130 +1806,102 @@ export function FlowCanvas({
     return null;
   }
 
+  const review: ReviewTab = networkOpen ? "network" : signalOpen ? "signal" : rulesOpen ? "check" : sheet;
+  const soleEdge = selectedEdges.length === 1 && selectedNodes.length === 0 ? selectedEdges[0] : null;
+  const soleFrom = soleEdge ? nodes.find((node) => node.id === soleEdge.source) : null;
+  const soleTo = soleEdge ? nodes.find((node) => node.id === soleEdge.target) : null;
+  const selection: InspectorSelection = selectedNodes.length > 1
+    ? { kind: "boxes", count: selectedNodes.length }
+    : active
+      ? {
+          kind: "box",
+          manufacturer: active.data.manufacturer,
+          model: active.data.model,
+          gearKind: active.data.kind,
+          custom: Boolean(active.data.custom) || active.data.kind === "system",
+          unitId: active.data.unitId,
+          ip: active.data.ip,
+          notes: active.data.specialNotes,
+        }
+      : soleEdge
+        ? {
+            kind: "cable",
+            signal: soleEdge.data?.signal ?? "",
+            cableType: soleEdge.data?.cableType ?? "",
+            length: soleEdge.data?.length ?? "",
+            throwdown: soleEdge.data?.throwdown ?? "",
+            notes: soleEdge.data?.notes ?? "",
+            from: `${soleFrom?.data.unitId || "Source"} ${jackName(pinOf(nodes, soleEdge.source, soleEdge.sourceHandle))}`.trim(),
+            to: `${soleTo?.data.unitId || "Destination"} ${jackName(pinOf(nodes, soleEdge.target, soleEdge.targetHandle))}`.trim(),
+          }
+        : { kind: "none" };
+
+  function exportFile(kind: "patch" | "pull" | "json" | "connections" | "print") {
+    if (kind === "patch") downloadCsv(patchSlug, patch);
+    else if (kind === "pull") downloadCsv(`${fileSlug}-pull.csv`, pullCables.length > 1 ? [...pull, [], ...pullCables] : pull);
+    else if (kind === "json") {
+      downloadText(`${fileSlug}-patch.json`, JSON.stringify(patchDocument(name, patchConnections(nodes, edges, lineTemplate, title.location)), null, 2), "application/json");
+    } else if (kind === "connections") {
+      downloadText(`${fileSlug}-connections.csv`, connectionsToCsv(patchConnections(nodes, edges, lineTemplate, title.location)), "text/csv");
+    } else {
+      setPrintRequest((current) => current + 1);
+      openReview("patch");
+    }
+  }
+
+  function startBlankModule() {
+    setBuilderPlaced(false);
+    setBuilder({
+      name: "",
+      manufacturer: "",
+      modelNumber: "",
+      category: catalog.deviceTypes[0]?.name ?? "Switcher",
+      notes: "",
+      ports: [{ id: "pin-1", label: "", direction: "input", signal: catalog.connectionTypes[0]?.name ?? "", connector: "" }],
+      network: [],
+    });
+  }
+
   return (
-    // `relative` anchors the Network, Signal and Devices overlays (absolute
-    // inset-0) to the drawing pane, below the app header, not to the page.
     <div className="relative flex min-h-0 flex-1 flex-col">
-      {commandSlot
-        ? createPortal(
-            <>
-              {inside ? (
-                <button type="button" className="shrink-0 rounded-full border border-line bg-panel px-4 py-2 text-sm font-semibold" onClick={backToShow}>
-                  Back to show
-                </button>
-              ) : null}
-              {sheet !== "draw" ? (
-                <button type="button" className="shrink-0 rounded-full bg-ink px-4 py-2 text-sm font-semibold text-paper" onClick={() => setSheet("draw")}>
-                  Back to drawing
-                </button>
-              ) : null}
-              <select
-                aria-label="Open a drawing"
-                className="h-10 max-w-64 min-w-40 shrink-0 rounded-xl border border-line bg-panel px-3 text-sm text-ink"
-                value={drawingId ?? ""}
-                onChange={(event) => {
-                  const id = Number(event.target.value);
-                  if (id) onOpen(id);
-                }}
-              >
-                {drawingId == null ? <option value="">Unsaved drawing</option> : null}
-                {drawings.map((item) => (
-                  <option key={item.id} value={item.id}>
-                    {item.name}
-                  </option>
-                ))}
-              </select>
-              <input
-                aria-label="Drawing name"
-                className="h-10 w-40 shrink-0 rounded-xl border border-line bg-panel px-3 text-sm text-ink outline-none"
-                value={name}
-                onChange={(event) => setName(event.target.value)}
-              />
-              {readOnly ? (
-                <span className="shrink-0 rounded-full border border-line px-4 py-2 text-sm">Read only</span>
-              ) : (
-                <>
-                  <button type="button" className="shrink-0 rounded-full bg-ink px-4 py-2 text-sm font-semibold text-paper" onClick={() => void save()}>
-                    Save
-                  </button>
-                  {saveState === "idle" ? null : (
-                    <span className="shrink-0 text-xs text-muted" aria-live="polite">
-                      {saveState === "saving" ? "Saving…" : saveState === "saved" ? "Saved" : "Save failed"}
-                    </span>
-                  )}
-                </>
-              )}
-              {readOnly ? null : (
-                <button type="button" className="shrink-0 rounded-full border border-line bg-panel px-4 py-2 text-sm" onClick={onCreate}>
-                  New
-                </button>
-              )}
-              <button type="button" className="shrink-0 rounded-full border border-line bg-panel px-4 py-2 text-sm" onClick={() => setPaletteOpen(true)}>
-                Devices
-              </button>
-              <button type="button" className="shrink-0 rounded-full border border-line bg-panel px-4 py-2 text-sm" onClick={() => setNetworkOpen(true)}>
-                Network
-              </button>
-              <button type="button" className="shrink-0 rounded-full border border-line bg-panel px-4 py-2 text-sm" onClick={() => setSignalOpen(true)}>
-                Signal
-              </button>
-              <button
-                type="button"
-                className={`shrink-0 rounded-full px-4 py-2 text-sm font-semibold ${gearBar ? "bg-ink text-paper" : "border border-line bg-panel"}`}
-                onClick={toggleGearBar}
-              >
-                {gearBar ? "Hide gear" : "Gear bar"}
-              </button>
-              <button
-                type="button"
-                className={`shrink-0 rounded-full px-4 py-2 text-sm font-semibold ${cableStyle === "square" ? "bg-ink text-paper" : "border border-line bg-panel"}`}
-                onClick={() => setCableCorners(cableStyle === "square" ? "curve" : "square")}
-              >
-                90° cables
-              </button>
-              <Button title={HELP.undo} onClick={() => undoRef.current()}>Undo</Button>
-              <Button title={HELP.redo} onClick={() => redoRef.current()}>Redo</Button>
-              <Button title={HELP.library} onClick={() => setLibraryOpen(true)}>Library</Button>
-              <Button title={HELP.rules} onClick={() => setRulesOpen(true)}>Check</Button>
-              <Button title={HELP.customName} onClick={() => { setBuilderPlaced(false); setBuilder({ name: "", manufacturer: "", modelNumber: "", category: catalog.deviceTypes[0]?.name ?? "Switcher", notes: "", ports: [{ id: "pin-1", label: "", direction: "input", signal: catalog.connectionTypes[0]?.name ?? "", connector: "" }], network: [] }); }}>Build</Button>
-              {assistOn ? <Button title={HELP.phrase} onClick={() => setAssistOpen(true)}>Describe</Button> : null}
-              <Button title={HELP.drawing} onClick={() => setShortcutsOpen(true)}>Shortcuts</Button>
-              <button
-                type="button"
-                className={`shrink-0 rounded-full px-4 py-2 text-sm font-semibold ${sheet === "patch" ? "bg-ink text-paper" : "border border-line bg-panel"}`}
-                onClick={() => setSheet((current) => (current === "patch" ? "draw" : "patch"))}
-              >
-                Patch
-              </button>
-              <button
-                type="button"
-                className={`shrink-0 rounded-full px-4 py-2 text-sm font-semibold ${sheet === "pull" ? "bg-ink text-paper" : "border border-line bg-panel"}`}
-                onClick={() => setSheet((current) => (current === "pull" ? "draw" : "pull"))}
-              >
-                Pull list
-              </button>
-              {selectedNodes.length >= 2 ? (
-                <button type="button" className="shrink-0 rounded-full border border-line bg-panel px-4 py-2 text-sm font-semibold" onClick={startGroup}>
-                  Group
-                </button>
-              ) : null}
-              <button
-                type="button"
-                className="shrink-0 rounded-full bg-ink px-4 py-2 text-sm font-semibold text-paper"
-                onClick={() =>
-                  removeIds(
-                    selectedNodes.map((node) => node.id),
-                    selectedEdges.map((edge) => edge.id),
-                  )
-                }
-              >
-                {removeLabel}
-              </button>
-            </>,
-            commandSlot,
-          )
-        : null}
-      {gearBar ? <GearStrip equipment={catalog.equipment} onPick={(item) => place(item)} /> : null}
+      <WorkspaceBar
+        insideLabel={inside ? inside.label : null}
+        onBack={backToShow}
+        drawings={drawings}
+        drawingId={drawingId}
+        onOpen={onOpen}
+        name={name}
+        onName={setName}
+        readOnly={readOnly}
+        saveState={saveState}
+        onSave={() => void save()}
+        onNew={onCreate}
+        onUndo={() => undoRef.current()}
+        onRedo={() => redoRef.current()}
+        squareCables={cableStyle === "square"}
+        onToggleSquare={() => setCableCorners(cableStyle === "square" ? "curve" : "square")}
+        onExport={exportFile}
+        onBuild={startBlankModule}
+        onDescribe={assistOn ? () => setAssistOpen(true) : null}
+        onShortcuts={() => setShortcutsOpen(true)}
+        onCatalog={() => setPaletteOpen(true)}
+        columnsOn={gearBar}
+        onToggleColumns={toggleGearBar}
+        canDelete={drawingId != null && !readOnly}
+        confirmDelete={confirmDelete}
+        onAskDelete={() => setConfirmDelete(true)}
+        onConfirmDelete={() => {
+          const id = drawingId;
+          if (id == null) return;
+          setConfirmDelete(false);
+          void onDelete(id);
+        }}
+        onCancelDelete={() => setConfirmDelete(false)}
+        railOpen={railOpen}
+        onToggleRail={() => setRailOpen((current) => !current)}
+        inspectorOpen={inspectorOpen}
+        onToggleInspector={() => setInspectorOpen((current) => !current)}
+      />
       {libraryOpen ? (
         <LibraryPicker
           gear={catalog.equipment.map((item) => ({
@@ -1939,37 +1947,19 @@ export function FlowCanvas({
           onSave={saveBuilder}
         />
       ) : null}
-      {rulesOpen ? (
-        <div className="absolute inset-0 z-30 overflow-auto bg-paper p-4">
-          <div className="mb-3 flex items-center justify-between">
-            <h2 className="text-lg font-semibold">Design check</h2>
-            <Button variant="primary" onClick={() => setRulesOpen(false)}>Back to drawing</Button>
-          </div>
-          <HelpPane title="What this flags">{HELP.rules}</HelpPane>
-          <ul className="mt-4 space-y-2">
-            {findings.length ? findings.map((finding) => (
-              <li key={`${finding.edgeId}-${finding.message}`} className="ui-panel text-sm">
-                <p className={finding.level === "error" ? "text-danger" : ""}>{finding.message}</p>
-                {finding.suggestion ? <p className="mt-1 text-muted">Pull {finding.suggestion}.</p> : null}
-              </li>
-            )) : <li className="text-sm text-muted">Every cable can lock. A slower SDI rate on a faster SDI jack is allowed.</li>}
-          </ul>
-        </div>
-      ) : null}
       {shortcutsOpen ? (
-        <div className="absolute inset-0 z-30 overflow-auto bg-paper p-4">
-          <div className="mb-3 flex items-center justify-between">
-            <h2 className="text-lg font-semibold">Shortcuts</h2>
-            <Button variant="primary" onClick={() => setShortcutsOpen(false)}>Back to drawing</Button>
-          </div>
+        <Dialog title="Shortcuts" onClose={() => setShortcutsOpen(false)}>
           <HelpPane title="Drawing">{HELP.drawing}</HelpPane>
           <ul className="mt-4 space-y-1 text-sm">
-            <li>Ctrl+Z undo, Ctrl+Shift+Z redo. {HELP.undo}</li>
-            <li>Ctrl+K opens the manufacturer search. Ctrl+D duplicates the selection.</li>
-            <li>Delete removes the selection. Space pans. Drag an empty area to marquee-select.</li>
+            {CANVAS_SHORTCUTS.map((item) => (
+              <li key={item.keys}>
+                <span className="font-semibold">{item.keys}.</span> {item.action}.
+              </li>
+            ))}
             <li>Right-click a box for its patch. Double-click a system to open the inside drawing.</li>
+            <li>Drag an empty area to marquee-select. Shift adds. Ctrl or Command toggles.</li>
           </ul>
-        </div>
+        </Dialog>
       ) : null}
       {assistOpen ? (
         <AssistBox
@@ -2003,89 +1993,6 @@ export function FlowCanvas({
           }}
         />
       ) : null}
-      {signalOpen ? (
-        <SignalBoard
-          devices={nodes.map((node) =>
-            deviceTiming({
-              id: node.id,
-              label: node.data.unitId || `${node.data.manufacturer} ${node.data.model}`,
-              latencyMs: node.data.latencyMs,
-              latencyFrames: node.data.latencyFrames,
-              estimate: node.data.latencyEstimate,
-              format: node.data.format ?? "",
-            }),
-          )}
-          edges={edges.map((edge) => {
-            const from = pinOf(nodes, edge.source, edge.sourceHandle);
-            const to = pinOf(nodes, edge.target, edge.targetHandle);
-            return {
-              id: edge.id,
-              source: edge.source,
-              target: edge.target,
-              format: edge.data?.signalFormat || edge.data?.signal || "",
-              fromJack: jackName(from),
-              toJack: jackName(to),
-              caution: cableCaution(from, to),
-            };
-          })}
-          onTiming={(id, patch) => {
-            setNodes((current) =>
-              current.map((node) =>
-                node.id === id
-                  ? {
-                      ...node,
-                      data: {
-                        ...node.data,
-                        latencyMs: patch.latencyMs ?? node.data.latencyMs,
-                        latencyFrames: patch.latencyFrames ?? node.data.latencyFrames,
-                        latencyEstimate: patch.estimate ?? node.data.latencyEstimate,
-                        format: patch.format ?? node.data.format,
-                      },
-                    }
-                  : node,
-              ),
-            );
-          }}
-          onActive={setActiveEdges}
-          onClose={() => {
-            setSignalOpen(false);
-            setActiveEdges([]);
-          }}
-        />
-      ) : null}
-      {networkOpen ? (
-        <NetworkBoard
-          show={name}
-          rows={nodes.map((node) => ({
-            id: node.id,
-            label: node.data.unitId || `${node.data.manufacturer} ${node.data.model}`,
-            interfaces: node.data.interfaces ?? [],
-          }))}
-          onChange={(id, interfaces) => {
-            setNodes((current) =>
-              current.map((node) =>
-                node.id === id
-                  ? {
-                      ...node,
-                      data: {
-                        ...node.data,
-                        interfaces,
-                        ip: interfaces.find((item) => item.address)?.address ?? node.data.ip,
-                      },
-                    }
-                  : node,
-              ),
-            );
-          }}
-          links={edges.flatMap((edge) => {
-            const from = pinOf(nodes, edge.source, edge.sourceHandle);
-            const to = pinOf(nodes, edge.target, edge.targetHandle);
-            if (!from || !to || !isNetworkSignal(from.signal) || !isNetworkSignal(to.signal)) return [];
-            return [{ id: edge.id, sourceId: edge.source, sourcePort: from.label, targetId: edge.target, targetPort: to.label }];
-          })}
-          onClose={() => setNetworkOpen(false)}
-        />
-      ) : null}
       <DevicePalette
         open={paletteOpen && !readOnly}
         onClose={() => setPaletteOpen(false)}
@@ -2101,10 +2008,22 @@ export function FlowCanvas({
           });
         }}
       />
-      <div className="flex min-h-0 min-w-0 flex-1 flex-col">
+      <div className="design-workspace">
+        {railOpen ? (
+          <GearRail
+            equipment={catalog.equipment}
+            readOnly={readOnly}
+            showColumns={gearBar}
+            onPlace={(item) => place(item)}
+            onCatalog={() => setPaletteOpen(true)}
+            onSavedModels={() => setLibraryOpen(true)}
+            onBuild={startBlankModule}
+          />
+        ) : null}
+        <div className="flex min-h-0 min-w-0 flex-1 flex-col">
         <div className="flex shrink-0 items-center gap-3 border-b border-line bg-panel px-3 py-1.5">
           <p className="truncate text-sm text-muted">{historyNote || hint}</p>
-          {gearBar ? null : <p className="shrink-0 text-xs text-muted">Right-click the canvas to add gear.</p>}
+          <p className="hidden shrink-0 text-xs text-muted lg:block">Add gear on the left. Select a box or cable to edit it on the right.</p>
           {titleLine ? <p className="truncate text-xs text-muted">{titleLine}</p> : null}
         </div>
         {pendingGroup ? (
@@ -2182,7 +2101,6 @@ export function FlowCanvas({
             </div>
           </form>
         ) : null}
-        <div className={`flex min-h-0 flex-1 ${dockSide === "side" ? "flex-row" : "flex-col"}`}>
         <div className="flex min-h-0 min-w-0 flex-1 flex-col">
         <div ref={canvasFrame} className="relative min-h-0 min-w-0 flex-1 overflow-hidden">
         {nodes.length === 0 && sheet === "draw" ? (
@@ -2191,8 +2109,8 @@ export function FlowCanvas({
               <EmptyState title="No gear on this show yet">
                 <p>{HELP.emptyCanvas}</p>
                 <div className="mt-3 flex justify-center gap-2">
-                  <Button onClick={() => setLibraryOpen(true)}>Open library</Button>
-                  <Button variant="primary" onClick={() => setPaletteOpen(true)}>Devices</Button>
+                  <Button variant="primary" onClick={() => { setRailOpen(true); window.setTimeout(() => document.getElementById("gear-search")?.focus(), 40); }}>Search gear</Button>
+                  <Button onClick={() => setPaletteOpen(true)}>Manufacturer search</Button>
                 </div>
               </EmptyState>
             </div>
@@ -2354,74 +2272,6 @@ export function FlowCanvas({
           </RouteBoxContext.Provider>
           </RouteContext.Provider>
         </div>
-        {sheet !== "draw" ? (
-          <ListSheet
-            kind={sheet}
-            title={title}
-            onTitle={(next) => setTitle(next)}
-            rows={sheet === "patch" ? patch : pull}
-            cableRows={sheet === "pull" ? pullCables : undefined}
-            show={name}
-            printPatch={patch}
-            printCables={pullCables}
-            filename={sheet === "patch" ? patchSlug : `${fileSlug}-pull.csv`}
-            focusLabel={sheet === "patch" ? patchFocus?.label : undefined}
-            onClearFocus={() => setPatchFocus(null)}
-            nodes={nodes}
-            onPatch={applyCableChange}
-            onCable={applyCableSpec}
-            onApplyCsv={applyCableFile}
-            issues={sheet === "patch" ? patchIssues(nodes, edges) : []}
-            patchJson={JSON.stringify(patchDocument(name, patchConnections(nodes, edges, lineTemplate, title.location)), null, 2)}
-            patchCsv={connectionsToCsv(patchConnections(nodes, edges, lineTemplate, title.location))}
-            lineTemplate={lineTemplate}
-            usingShowOverride={showTemplate != null}
-            patchSamples={patchSamples}
-            onSaveShowTemplate={(next) => {
-              setShowTemplate(next);
-              setHint(next ? "This show has its own patch line." : "This show uses your account patch line.");
-            }}
-            onSaveAccountTemplate={async (next) => {
-              const saved = await savePatchTemplate({ data: next });
-              setAccountTemplate(saved.template);
-              setHint("Saved as your default patch line.");
-            }}
-            onImportJson={(text) => {
-              let raw: unknown;
-              try {
-                raw = JSON.parse(text);
-              } catch {
-                setHint("That patch file is not JSON.");
-                return;
-              }
-              const parsed = parsePatchDocument(raw);
-              if (parsed.error || !parsed.document) {
-                setHint(parsed.error ?? "That patch file could not be read.");
-                return;
-              }
-              const byId = new Map(parsed.document.connections.map((connection) => [connection.id, connection]));
-              setEdges((current) =>
-                current.map((edge) => {
-                  const connection = byId.get(edge.id);
-                  if (!connection || !edge.data) return edge;
-                  return {
-                    ...edge,
-                    data: {
-                      ...edge.data,
-                      signalFormat: connection.signalFormat,
-                      label: connection.cableLabel,
-                      notes: connection.notes,
-                      length: connection.cableLength,
-                      cableType: connection.cableType,
-                    },
-                  };
-                }),
-              );
-              setHint(`Applied ${parsed.document.connections.length} connections from the patch file.`);
-            }}
-            onClose={() => setSheet("draw")}
-          />
-        ) : null}
         {patchPop ? (
           <PatchPop
             avoid={pinGuard}
@@ -2516,94 +2366,242 @@ export function FlowCanvas({
             onClose={() => setMenu(null)}
           />
         ) : null}
+        <div className="canvas-tools">
+          <button type="button" aria-label="Zoom in" className="rounded-md border border-line bg-panel px-2 py-1 text-sm" onClick={() => flowRef.current?.zoomIn()}>+</button>
+          <button type="button" aria-label="Zoom out" className="rounded-md border border-line bg-panel px-2 py-1 text-sm" onClick={() => flowRef.current?.zoomOut()}>−</button>
+          <button type="button" aria-label="Fit drawing" className="rounded-md border border-line bg-panel px-2 py-1 text-xs" onClick={() => flowRef.current?.fitView()}>Fit</button>
+          <span ref={attrAnchor} className="inline-block h-4 w-16 shrink-0" aria-hidden="true" />
         </div>
-        <div className="flex shrink-0 flex-wrap items-center justify-between gap-3 border-t border-line bg-panel px-3 py-2 text-ink">
-          <div className="flex flex-wrap items-center gap-2">
-            <div className="flex items-center gap-1">
-              <button type="button" aria-label="Zoom in" className="rounded-md border border-line px-2 py-1 text-sm" onClick={() => flowRef.current?.zoomIn()}>+</button>
-              <button type="button" aria-label="Zoom out" className="rounded-md border border-line px-2 py-1 text-sm" onClick={() => flowRef.current?.zoomOut()}>−</button>
-              <button type="button" aria-label="Fit drawing" className="rounded-md border border-line px-2 py-1 text-xs" onClick={() => flowRef.current?.fitView()}>Fit</button>
-            </div>
-            {showGroups.map((group) => (
-              <div key={group.id} className="flex items-center gap-1">
-                <button
-                  type="button"
-                  className="rounded-full border border-line px-2 py-1 text-xs font-semibold"
-                  onClick={() => {
-                    setShowGroups((current) => current.filter((item) => item.id !== group.id));
-                    setHint(`${group.name} ungrouped. The boxes stay.`);
-                  }}
-                >
-                  {group.name} · ungroup
-                </button>
-                <button type="button" className="rounded-full border border-line px-2 py-1 text-xs" onClick={(event) => showPatch(group.name, group.nodeIds, event.clientX, event.clientY)}>
-                  Patch list
-                </button>
-                <button type="button" className="rounded-full border border-line px-2 py-1 text-xs" onClick={() => openSystem(group)}>
-                  Save as system
-                </button>
+        <div
+          ref={setMapSlot}
+          className="drawing-map absolute right-2 bottom-2 z-[5] h-24 w-36 overflow-hidden rounded-lg border border-line bg-paper sm:h-28 sm:w-44"
+        />
+        </div>
+        <ReviewTabs active={review} onChange={openReview} />
+        {review !== "draw" ? (
+          <div className="review-panel">
+            {review === "check" ? (
+              <div className="h-full overflow-auto p-4">
+                <h2 className="text-lg font-semibold">Design check</h2>
+                <HelpPane title="What this flags">{HELP.rules}</HelpPane>
+                <ul className="mt-4 space-y-2">
+                  {findings.length ? findings.map((finding, index) => (
+                    <li key={`${finding.edgeId}-${index}`} className="ui-panel text-sm">
+                      <p className={finding.level === "error" ? "text-danger" : ""}>{finding.message}</p>
+                      {finding.suggestion ? <p className="mt-1 text-muted">Pull {finding.suggestion}.</p> : null}
+                    </li>
+                  )) : <li className="text-sm text-muted">Every cable can lock. A slower SDI rate on a faster SDI jack is allowed.</li>}
+                </ul>
               </div>
-            ))}
-            <span ref={attrAnchor} className="inline-block h-4 w-16 shrink-0" aria-hidden="true" />
-          </div>
-          <div className="min-w-0">
-            {drawingId != null && !readOnly ? (
-              confirmDelete ? (
-                <div className="flex flex-wrap items-center gap-2 text-sm">
-                  <span>Delete this drawing? It will not come back.</span>
-                  <button
-                    type="button"
-                    className="font-semibold text-danger"
-                    onClick={() => {
-                      const id = drawingId;
-                      setConfirmDelete(false);
-                      void onDelete(id);
-                    }}
-                  >
-                    Delete
-                  </button>
-                  <button type="button" className="text-muted" onClick={() => setConfirmDelete(false)}>
-                    Cancel
-                  </button>
-                </div>
-              ) : (
-                <button type="button" className="text-xs text-muted underline underline-offset-4" onClick={() => setConfirmDelete(true)}>
-                  Delete drawing
-                </button>
-              )
-            ) : (
-              <span className="text-xs text-muted">Drawing map</span>
-            )}
-          </div>
-          <div
-            ref={setMapSlot}
-            className="drawing-map relative h-24 w-36 shrink-0 overflow-hidden rounded-lg border border-line bg-paper sm:h-28 sm:w-44"
+            ) : null}
+      {signalOpen ? (
+        <SignalBoard
+          devices={nodes.map((node) =>
+            deviceTiming({
+              id: node.id,
+              label: node.data.unitId || `${node.data.manufacturer} ${node.data.model}`,
+              latencyMs: node.data.latencyMs,
+              latencyFrames: node.data.latencyFrames,
+              estimate: node.data.latencyEstimate,
+              format: node.data.format ?? "",
+            }),
+          )}
+          edges={edges.map((edge) => {
+            const from = pinOf(nodes, edge.source, edge.sourceHandle);
+            const to = pinOf(nodes, edge.target, edge.targetHandle);
+            return {
+              id: edge.id,
+              source: edge.source,
+              target: edge.target,
+              format: edge.data?.signalFormat || edge.data?.signal || "",
+              fromJack: jackName(from),
+              toJack: jackName(to),
+              caution: cableCaution(from, to),
+            };
+          })}
+          onTiming={(id, patch) => {
+            setNodes((current) =>
+              current.map((node) =>
+                node.id === id
+                  ? {
+                      ...node,
+                      data: {
+                        ...node.data,
+                        latencyMs: patch.latencyMs ?? node.data.latencyMs,
+                        latencyFrames: patch.latencyFrames ?? node.data.latencyFrames,
+                        latencyEstimate: patch.estimate ?? node.data.latencyEstimate,
+                        format: patch.format ?? node.data.format,
+                      },
+                    }
+                  : node,
+              ),
+            );
+          }}
+          onActive={setActiveEdges}
+          onClose={() => openReview("draw")}
+        />
+      ) : null}
+      {networkOpen ? (
+        <NetworkBoard
+          show={name}
+          rows={nodes.map((node) => ({
+            id: node.id,
+            label: node.data.unitId || `${node.data.manufacturer} ${node.data.model}`,
+            interfaces: node.data.interfaces ?? [],
+          }))}
+          onChange={(id, interfaces) => {
+            setNodes((current) =>
+              current.map((node) =>
+                node.id === id
+                  ? {
+                      ...node,
+                      data: {
+                        ...node.data,
+                        interfaces,
+                        ip: interfaces.find((item) => item.address)?.address ?? node.data.ip,
+                      },
+                    }
+                  : node,
+              ),
+            );
+          }}
+          links={edges.flatMap((edge) => {
+            const from = pinOf(nodes, edge.source, edge.sourceHandle);
+            const to = pinOf(nodes, edge.target, edge.targetHandle);
+            if (!from || !to || !isNetworkSignal(from.signal) || !isNetworkSignal(to.signal)) return [];
+            return [{ id: edge.id, sourceId: edge.source, sourcePort: from.label, targetId: edge.target, targetPort: to.label }];
+          })}
+          onClose={() => openReview("draw")}
+        />
+      ) : null}
+
+        {sheet !== "draw" ? (
+          <ListSheet
+            kind={sheet}
+            title={title}
+            onTitle={(next) => setTitle(next)}
+            rows={sheet === "patch" ? patch : pull}
+            cableRows={sheet === "pull" ? pullCables : undefined}
+            show={name}
+            printPatch={patch}
+            printCables={pullCables}
+            filename={sheet === "patch" ? patchSlug : `${fileSlug}-pull.csv`}
+            focusLabel={sheet === "patch" ? patchFocus?.label : undefined}
+            onClearFocus={() => setPatchFocus(null)}
+            nodes={nodes}
+            onPatch={applyCableChange}
+            onCable={applyCableSpec}
+            onApplyCsv={applyCableFile}
+            issues={sheet === "patch" ? patchIssues(nodes, edges) : []}
+            patchJson={JSON.stringify(patchDocument(name, patchConnections(nodes, edges, lineTemplate, title.location)), null, 2)}
+            patchCsv={connectionsToCsv(patchConnections(nodes, edges, lineTemplate, title.location))}
+            lineTemplate={lineTemplate}
+            usingShowOverride={showTemplate != null}
+            patchSamples={patchSamples}
+            onSaveShowTemplate={(next) => {
+              setShowTemplate(next);
+              setHint(next ? "This show has its own patch line." : "This show uses your account patch line.");
+            }}
+            onSaveAccountTemplate={async (next) => {
+              const saved = await savePatchTemplate({ data: next });
+              setAccountTemplate(saved.template);
+              setHint("Saved as your default patch line.");
+            }}
+            onImportJson={(text) => {
+              let raw: unknown;
+              try {
+                raw = JSON.parse(text);
+              } catch {
+                setHint("That patch file is not JSON.");
+                return;
+              }
+              const parsed = parsePatchDocument(raw);
+              if (parsed.error || !parsed.document) {
+                setHint(parsed.error ?? "That patch file could not be read.");
+                return;
+              }
+              const byId = new Map(parsed.document.connections.map((connection) => [connection.id, connection]));
+              setEdges((current) =>
+                current.map((edge) => {
+                  const connection = byId.get(edge.id);
+                  if (!connection || !edge.data) return edge;
+                  return {
+                    ...edge,
+                    data: {
+                      ...edge.data,
+                      signalFormat: connection.signalFormat,
+                      label: connection.cableLabel,
+                      notes: connection.notes,
+                      length: connection.cableLength,
+                      cableType: connection.cableType,
+                    },
+                  };
+                }),
+              );
+              setHint(`Applied ${parsed.document.connections.length} connections from the patch file.`);
+            }}
+            onClose={() => openReview("draw")}
+            requestPrint={sheet === "patch" ? printRequest : 0}
           />
+        ) : null}
+
+          </div>
+        ) : null}
         </div>
         </div>
-        {active && sheet === "draw" ? (
-          <InstanceDock
-            side={dockSide}
-            manufacturer={active.data.manufacturer}
-            model={active.data.model}
-            kind={active.data.kind}
-            custom={Boolean(active.data.custom) || active.data.kind === "system"}
-            unitId={active.data.unitId}
-            ip={active.data.ip}
-            notes={active.data.specialNotes}
+        {inspectorOpen ? (
+          <InspectorPanel
+            selection={selection}
             readOnly={readOnly}
-            onEdit={readOnly ? undefined : () => openBuilder(active.data.equipmentId, true)}
-            onDuplicate={readOnly ? undefined : () => openBuilder(active.data.equipmentId, false)}
+            groups={showGroups}
             onUnitId={(unitId) => {
+              if (!active) return;
               patchNode(active.id, { unitId });
               const clash = nodes.some((node) => node.id !== active.id && node.data.unitId === unitId && unitId.trim());
               if (clash) setHint(`${unitId} is already used on this drawing.`);
             }}
-            onIp={(ip) => patchNode(active.id, { ip })}
-            onNotes={(specialNotes) => patchNode(active.id, { specialNotes })}
+            onIp={(ip) => {
+              if (active) patchNode(active.id, { ip });
+            }}
+            onNotes={(specialNotes) => {
+              if (active) patchNode(active.id, { specialNotes });
+            }}
+            onEdit={readOnly || !active ? undefined : () => openBuilder(active.data.equipmentId, true)}
+            onDuplicate={readOnly || !active ? undefined : () => openBuilder(active.data.equipmentId, false)}
+            onCable={(patch) => {
+              if (soleEdge) patchEdge(soleEdge.id, patch);
+            }}
+            onRemoveCable={() => {
+              if (soleEdge) removeIds([], [soleEdge.id]);
+            }}
+            onRemoveSelection={() =>
+              removeIds(
+                selectedNodes.map((node) => node.id),
+                selectedEdges.map((edge) => edge.id),
+              )
+            }
+            onGroup={startGroup}
+            onPatchSelection={() => openPatchPage(`${selectedNodes.length} boxes`, selectedNodes.map((node) => node.id))}
+            onShowPatch={() => {
+              if (!active) return;
+              openPatchPage(active.data.unitId || active.data.model || "Gear", [active.id]);
+            }}
+            onShowSignal={() => openReview("signal")}
+            onUngroup={(id) => {
+              const group = showGroups.find((item) => item.id === id);
+              setShowGroups((current) => current.filter((item) => item.id !== id));
+              if (group) setHint(`${group.name} ungrouped. The boxes stay.`);
+            }}
+            onGroupPatch={(id) => {
+              const group = showGroups.find((item) => item.id === id);
+              if (group) openPatchPage(group.name, group.nodeIds);
+            }}
+            onSaveSystem={(id) => {
+              const group = showGroups.find((item) => item.id === id);
+              if (group) openSystem(group);
+            }}
           />
         ) : null}
-        </div>
       </div>
     </div>
   );
@@ -2832,6 +2830,7 @@ function ListSheet({
   onApplyCsv,
   onImportJson,
   issues = [],
+  requestPrint = 0,
   patchJson,
   patchCsv,
   cableRows,
@@ -2858,6 +2857,7 @@ function ListSheet({
   onApplyCsv?: (text: string) => void;
   onImportJson?: (text: string) => void;
   issues?: string[];
+  requestPrint?: number;
   patchJson?: string;
   patchCsv?: string;
   cableRows?: string[][];
@@ -2876,6 +2876,9 @@ function ListSheet({
   const [flaggedOnly, setFlaggedOnly] = useState(false);
   const [preview, setPreview] = useState(false);
   const [formatOpen, setFormatOpen] = useState(false);
+  useEffect(() => {
+    if (requestPrint > 0) setPreview(true);
+  }, [requestPrint]);
   const body = [...source].sort((a, b) => compareCells(a[sort.index] ?? "", b[sort.index] ?? "") * (sort.dir === "asc" ? 1 : -1));
   const noteAt = header.indexOf("Note");
   const listed = flaggedOnly && kind === "patch" && noteAt >= 0 ? body.filter((row) => (row[noteAt] ?? "").trim()) : body;
@@ -3355,161 +3358,15 @@ function EdgeMenu({
           Close
         </button>
       </div>
-      <label className="mt-2 block text-sm">
-        Cable
-        <select
-          className="mt-1 w-full rounded-xl border border-line bg-paper px-3 py-2 text-ink outline-none"
-          value={edge.data?.cableType ?? ""}
-          onChange={(event) =>
-            onChange({
-              cableType: event.target.value,
-              throwdown: event.target.value === "Fiber" ? (edge.data?.throwdown ?? "") : "",
-              length: event.target.value ? (edge.data?.length ?? "") : "",
-            })
-          }
-        >
-          <option value="">No cable</option>
-          {edge.data?.signal ? <option value={edge.data.signal}>{edge.data.signal}</option> : null}
-          {edge.data?.signal !== "Fiber" ? <option value="Fiber">Fiber</option> : null}
-        </select>
-      </label>
-      {edge.data?.cableType ? (
-        <label className="mt-2 block text-sm">
-          Length
-          <select
-            className="mt-1 w-full rounded-xl border border-line bg-paper px-3 py-2 text-ink outline-none"
-            value={edge.data?.length ?? ""}
-            onChange={(event) => onChange({ length: event.target.value })}
-          >
-            <option value="">Length</option>
-            {CABLE_LENGTHS.map((item) => (
-              <option key={item} value={item}>
-                {item}
-              </option>
-            ))}
-          </select>
-        </label>
-      ) : null}
-      {edge.data?.cableType === "Fiber" ? (
-        <label className="mt-2 block text-sm">
-          Throw-down
-          <select
-            className="mt-1 w-full rounded-xl border border-line bg-paper px-3 py-2 text-ink outline-none"
-            value={edge.data?.throwdown ?? ""}
-            onChange={(event) => onChange({ throwdown: event.target.value })}
-          >
-            <option value="">No throw-down</option>
-            {THROWDOWNS.map((item) => (
-              <option key={item} value={item}>
-                {item}
-              </option>
-            ))}
-          </select>
-        </label>
-      ) : null}
-      <label className="mt-2 block text-sm">
-        Notes
-        <input
-          className="mt-1 w-full rounded-xl border border-line bg-paper px-3 py-2 text-ink outline-none"
-          value={edge.data?.notes ?? ""}
-          onChange={(event) => onChange({ notes: event.target.value })}
-        />
-      </label>
-      <button type="button" className="mt-3 text-sm text-danger" onClick={onRemove}>
-        Remove cable
-      </button>
-    </div>
-  );
-}
-
-function makerName(name: string) {
-  return name === "Unbranded" ? "Generic" : name;
-}
-
-function GearColumns({
-  equipment,
-  onPick,
-  compact = false,
-}: {
-  equipment: EquipmentRow[];
-  onPick: (item: EquipmentRow) => void;
-  compact?: boolean;
-}) {
-  const types = useMemo(() => equipmentTypeNames(equipment), [equipment]);
-  const [type, setType] = useState(types[0] ?? "");
-  const ofType = equipmentOfType(equipment, types.includes(type) ? type : (types[0] ?? ""));
-  const makers = [...new Set([...ofType.map((item) => item.manufacturer), "Unbranded"])].sort((a, b) =>
-    a === "Unbranded" ? -1 : b === "Unbranded" ? 1 : a.localeCompare(b),
-  );
-  const [maker, setMaker] = useState("Unbranded");
-  const chosenMaker = makers.includes(maker) ? maker : (makers[0] ?? "Unbranded");
-  const models = ofType.filter((item) => item.manufacturer === chosenMaker).sort((a, b) => a.model.localeCompare(b.model));
-  const chosenType = types.includes(type) ? type : (types[0] ?? "");
-
-  return (
-    <div className={`grid min-h-0 grid-cols-3 ${compact ? "h-64" : "h-36"}`}>
-      <Column title="Type">
-        {types.map((name) => (
-          <Choice key={name} active={name === chosenType} onClick={() => setType(name)}>
-            {name}
-          </Choice>
-        ))}
-      </Column>
-      <Column title="Manufacturer">
-        {makers.map((name) => (
-          <Choice key={name} active={name === chosenMaker} onClick={() => setMaker(name)}>
-            {makerName(name)}
-          </Choice>
-        ))}
-      </Column>
-      <Column title="Model">
-        {models.length === 0 ? (
-          <p className="px-2 py-2 text-xs text-muted">No {makerName(chosenMaker).toLowerCase()} models of this type.</p>
-        ) : (
-          models.map((item) => (
-            <div
-              key={item.id}
-              draggable
-              onDragStart={(event) => {
-                event.dataTransfer.setData("text/gear-id", String(item.id));
-                event.dataTransfer.effectAllowed = "copy";
-              }}
-              className="cursor-grab active:cursor-grabbing"
-            >
-              <Choice onClick={() => onPick(item)}>{item.model}</Choice>
-            </div>
-          ))
-        )}
-      </Column>
-    </div>
-  );
-}
-
-function Column({ title, children }: { title: string; children: ReactNode }) {
-  return (
-    <div className="flex min-h-0 min-w-0 flex-col border-l border-line first:border-l-0">
-      <p className="shrink-0 px-2 py-1 text-[10px] font-semibold tracking-[0.14em] text-muted uppercase">{title}</p>
-      <div className="min-h-0 flex-1 overflow-y-auto">{children}</div>
-    </div>
-  );
-}
-
-function Choice({ active = false, onClick, children }: { active?: boolean; onClick: () => void; children: ReactNode }) {
-  return (
-    <button
-      type="button"
-      className={`block w-full truncate px-2 py-1.5 text-left text-sm ${active ? "bg-ink font-semibold text-paper" : "hover:bg-paper"}`}
-      onClick={onClick}
-    >
-      {children}
-    </button>
-  );
-}
-
-function GearStrip({ equipment, onPick }: { equipment: EquipmentRow[]; onPick: (item: EquipmentRow) => void }) {
-  return (
-    <div className="shrink-0 border-b border-line bg-panel">
-      <GearColumns equipment={equipment} onPick={onPick} />
+      <CableFields
+        signal={edge.data?.signal ?? ""}
+        cableType={edge.data?.cableType ?? ""}
+        length={edge.data?.length ?? ""}
+        throwdown={edge.data?.throwdown ?? ""}
+        notes={edge.data?.notes ?? ""}
+        onChange={onChange}
+        onRemove={onRemove}
+      />
     </div>
   );
 }

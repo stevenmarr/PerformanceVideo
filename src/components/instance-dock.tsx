@@ -35,7 +35,7 @@ export function InstanceDock({
 }) {
   const docked =
     side === "side"
-      ? "h-full w-80 shrink-0 overflow-y-auto border-l border-line bg-panel p-4 text-ink"
+      ? "w-full min-w-0 text-ink"
       : "max-h-[min(22rem,45dvh)] shrink-0 overflow-y-auto border-t border-line bg-panel p-4 text-ink";
   return (
     <form

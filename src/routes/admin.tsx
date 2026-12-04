@@ -1,7 +1,7 @@
 import { createFileRoute } from "@tanstack/react-router";
 import { useEffect, useState } from "react";
 import { AppShell } from "@/components/app-shell";
-import { HelpPane } from "@/components/ui/kit";
+import { HelpPane, PageHeader } from "@/components/ui/kit";
 import { HELP } from "@/lib/help/copy";
 import { ApiKeysPanel } from "@/components/api-keys-panel";
 import { DatabasePanel } from "@/components/admin/database-panel";
@@ -49,12 +49,11 @@ function AdminPage() {
 
   return (
     <AppShell>
-      <p className="text-xs font-semibold tracking-[0.22em] text-muted uppercase">Admin</p>
-      <h1 className="mt-2 text-3xl font-semibold tracking-tight">Studio control</h1>
-      <p className="mt-2 max-w-2xl text-sm text-muted">
-        Accounts, device definitions, and the database. Every change is written to the audit log. The security model is in the
-        admin security note shipped with the app.
-      </p>
+      <PageHeader
+        kicker="Admin"
+        title="Studio control"
+        lede="Accounts, device definitions, and the database. This area is separate from drawing a show. Every change is written to the audit log."
+      />
       <div className="mt-4 max-w-2xl">
         <HelpPane title="Admin">{HELP.admin}</HelpPane>
       </div>

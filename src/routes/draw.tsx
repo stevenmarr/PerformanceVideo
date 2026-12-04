@@ -13,7 +13,7 @@ import {
   type DrawingSummary,
 } from "@/lib/drawing.functions";
 import { adminOpenCanvas, adminSaveCanvas } from "@/lib/admin/manage.functions";
-import { pickOpenDrawing, readLastDrawingId, writeLastDrawingId } from "@/lib/drawing-open";
+import { consumeDrawingOpen, pickOpenDrawing, readLastDrawingId, writeLastDrawingId } from "@/lib/drawing-open";
 
 export const Route = createFileRoute("/draw")({
   validateSearch: (search: Record<string, unknown>) => ({
@@ -83,8 +83,14 @@ function DrawPage() {
         if (cancelled) return;
         setCatalog(library);
         setDrawings(list);
+        const staged = typeof window !== "undefined" ? consumeDrawingOpen(window.sessionStorage) : null;
+        if (staged === "blank") {
+          setDrawing({ id: null, name: "Untitled show", graph: emptyDrawing() });
+          return;
+        }
         const lastId = typeof window !== "undefined" ? readLastDrawingId(window.localStorage, user.id) : null;
-        const preferred = pickOpenDrawing(list, lastId);
+        const requested = typeof staged === "number" ? list.find((item) => item.id === staged) : undefined;
+        const preferred = requested ?? pickOpenDrawing(list, lastId);
         if (!preferred) {
           setDrawing({ id: null, name: "Untitled show", graph: emptyDrawing() });
           return;

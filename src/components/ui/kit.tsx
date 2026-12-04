@@ -74,6 +74,16 @@ export function Badge({ tone, children }: { tone: "custom" | "builtin" | "warn";
   return <span className={`ui-badge ui-badge-${tone}`}>{children}</span>;
 }
 
+export function PageHeader({ kicker, title, lede }: { kicker: string; title: string; lede?: string }) {
+  return (
+    <header>
+      <p className="ui-kicker">{kicker}</p>
+      <h1 className="mt-2 text-3xl font-semibold tracking-tight">{title}</h1>
+      {lede ? <p className="mt-2 max-w-2xl text-sm text-muted">{lede}</p> : null}
+    </header>
+  );
+}
+
 export function EmptyState({ title, children }: { title: string; children?: ReactNode }) {
   return (
     <div className="ui-empty">

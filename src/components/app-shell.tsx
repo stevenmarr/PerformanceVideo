@@ -6,10 +6,14 @@ import { accountStatus } from "@/lib/auth/account.functions";
 import { adminProbe } from "@/lib/admin.functions";
 
 const links = [
-  { to: "/", label: "Studio" },
-  { to: "/library", label: "Library" },
-  { to: "/draw", label: "Drawing" },
+  { to: "/", label: "Shows" },
+  { to: "/draw", label: "Design" },
+  { to: "/library", label: "Catalog" },
+] as const;
+
+const accountLinks = [
   { to: "/company", label: "Title block" },
+  { to: "/account", label: "Account" },
 ] as const;
 
 export function AppShell({ children, bleed = false }: { children: ReactNode; bleed?: boolean }) {
@@ -18,7 +22,8 @@ export function AppShell({ children, bleed = false }: { children: ReactNode; ble
   const pathname = useRouterState({ select: (state) => state.location.pathname });
   const [menu, setMenu] = useState<{ x: number; y: number } | null>(null);
   const [admin, setAdmin] = useState(false);
-  const nav = admin ? [...links, { to: "/admin" as const, label: "Admin" }] : links;
+  const nav = links;
+  const accountNav = admin ? [...accountLinks, { to: "/admin" as const, label: "Admin" }] : accountLinks;
   const headerRef = useRef<HTMLElement>(null);
 
   // Publish the header's real height (it grows when the toolbar wraps) so
@@ -124,9 +129,18 @@ export function AppShell({ children, bleed = false }: { children: ReactNode; ble
               <div className="h-8 w-8 animate-pulse rounded-full bg-line" />
             ) : user ? (
               <div className="flex items-center gap-2">
-                <Link to="/account" className="rounded-full px-3 py-2 text-sm text-muted hover:text-ink">
-                  Account
-                </Link>
+                <details className="relative">
+                  <summary className="cursor-pointer list-none rounded-full px-3 py-2 text-sm text-muted hover:text-ink [&::-webkit-details-marker]:hidden">
+                    Account
+                  </summary>
+                  <div className="absolute right-0 z-50 mt-1 w-48 rounded-xl border border-line bg-panel p-1 shadow-lg">
+                    {accountNav.map((link) => (
+                      <Link key={link.to} to={link.to} className="block rounded-lg px-3 py-2 text-sm hover:bg-paper">
+                        {link.label}
+                      </Link>
+                    ))}
+                  </div>
+                </details>
                 <UserButton />
               </div>
             ) : (
@@ -160,7 +174,7 @@ export function AppShell({ children, bleed = false }: { children: ReactNode; ble
           onClick={(event) => event.stopPropagation()}
         >
           <p className="px-2 py-1 text-xs font-semibold tracking-[0.14em] text-muted uppercase">Performance Video</p>
-          {nav.map((link) => (
+          {[...nav, ...accountNav].map((link) => (
             <button
               key={link.to}
               type="button"
