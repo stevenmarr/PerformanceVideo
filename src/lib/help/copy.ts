@@ -1,7 +1,7 @@
 /** Help written for a live-production engineer, not a software manual. */
 
 export const HELP = {
-  drawing: "The drawing is the show. A box is one piece of gear. A line is one cable. HDMI does not land on SDI.",
+  drawing: "The drawing is the show. Gear is on the left. The box or cable you select is on the right. Patch, cables, and IP sit under the drawing. HDMI does not land on SDI.",
   devices: "Search the manufacturer library and drag a model onto the canvas. Enter places the highlighted row.",
   library: "Your saved models. Built-in modules ship with the app. Custom modules are ones you built.",
   network: "One row per NIC. Management is the web page or controller, media is Dante or 2110, control is VISCA, PJLink, or ATEM.",
@@ -37,6 +37,7 @@ export const HELP = {
   phrase: "Example: add a 2 M/E switcher with 8 cameras. Nothing is placed until you confirm.",
   datasheet: "Type a model or drop a datasheet PDF. Review the jacks before they go in the library. Off until the server has a key.",
   favorites: "Star a model to keep it at the top of this list, on this browser.",
-  emptyCanvas: "Nothing on the show yet. Open Library or Devices, or right-click the canvas.",
+  emptyCanvas: "Nothing on the show yet. Search the gear library on the left and click a model. Then drag an output jack to an input it can lock.",
+  inspectorEmpty: "Select a box to set its unit ID, or a cable to set the type and length. Patch, cables, and IP are the tabs under the drawing.",
   admin: "Accounts, device definitions, and the database. The admin password is set on the server, not in this page.",
 } as const;

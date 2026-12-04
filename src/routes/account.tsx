@@ -3,6 +3,7 @@ import { useEffect, useState } from "react";
 import { AppShell } from "@/components/app-shell";
 import { ApiKeysPanel } from "@/components/api-keys-panel";
 import { PatchTemplateEditor, type PatchSample } from "@/components/patch-template-editor";
+import { PageHeader } from "@/components/ui/kit";
 import { accountStatus, changeEmail, changePassword } from "@/lib/auth/account.functions";
 import { DEFAULT_PATCH_TEMPLATE, type PatchLineTemplate } from "@/lib/sheets/patch-template";
 import { getPatchTemplate, previewPatchLine, savePatchTemplate } from "@/lib/sheets/template.functions";
@@ -48,8 +49,11 @@ function AccountPage() {
 
   return (
     <AppShell>
-      <p className="text-xs font-semibold tracking-[0.22em] text-muted uppercase">Account</p>
-      <h1 className="mt-2 text-3xl font-semibold tracking-tight">{forced ? "Choose a new password" : "Account"}</h1>
+      <PageHeader
+        kicker="Account"
+        title={forced ? "Choose a new password" : "Account"}
+        lede={forced ? undefined : "Password, email, the default patch line, and read-only API keys. Drawing a show stays on Design."}
+      />
       {forced ? (
         <p className="mt-2 max-w-xl text-sm">
           This password was set for you. Pick a new one before opening drawings.

@@ -26,6 +26,24 @@ export function writeLastDrawingId(
   else storage.removeItem(key);
 }
 
+/** Set from the Shows page so Design opens a blank show or a chosen drawing once. */
+export const OPEN_DRAWING_KEY = "pv-open-drawing";
+
+export function stageDrawingOpen(storage: Pick<Storage, "setItem">, target: number | "blank"): void {
+  storage.setItem(OPEN_DRAWING_KEY, target === "blank" ? "blank" : String(target));
+}
+
+export function consumeDrawingOpen(
+  storage: Pick<Storage, "getItem" | "removeItem">,
+): number | "blank" | null {
+  const raw = storage.getItem(OPEN_DRAWING_KEY);
+  if (raw == null) return null;
+  storage.removeItem(OPEN_DRAWING_KEY);
+  if (raw === "blank") return "blank";
+  const id = Number(raw);
+  return Number.isInteger(id) && id > 0 ? id : null;
+}
+
 export function pickOpenDrawing<T extends { id: number; templateKey: string }>(
   list: T[],
   lastId: number | null,

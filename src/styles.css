@@ -460,3 +460,100 @@ html[data-theme="light"] .brand-logo-on-light {
   text-transform: uppercase;
   color: var(--color-muted);
 }
+
+.workspace-bar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.5rem;
+  border-bottom: 1px solid var(--color-line);
+  background: var(--color-panel);
+  padding: 0.45rem 0.65rem;
+}
+
+.workspace-input {
+  height: 2.25rem;
+  width: 11rem;
+  max-width: 16rem;
+  border-radius: 0.75rem;
+  border: 1px solid var(--color-line);
+  background: var(--color-paper);
+  color: var(--color-ink);
+  padding: 0 0.7rem;
+  font-size: 0.875rem;
+  font-weight: 500;
+  letter-spacing: 0;
+}
+
+.design-workspace {
+  display: flex;
+  min-width: 0;
+  min-height: 0;
+  flex: 1;
+}
+
+.gear-rail,
+.inspector-rail {
+  display: flex;
+  width: 18.5rem;
+  min-width: 16rem;
+  max-width: 22rem;
+  flex-shrink: 0;
+  flex-direction: column;
+  min-height: 0;
+  background: var(--color-panel);
+}
+
+.gear-rail {
+  border-right: 1px solid var(--color-line);
+}
+
+.inspector-rail {
+  overflow: auto;
+  border-left: 1px solid var(--color-line);
+}
+
+.review-panel {
+  position: relative;
+  display: flex;
+  height: min(42dvh, 26rem);
+  min-height: 12rem;
+  flex-shrink: 0;
+  flex-direction: column;
+  overflow: hidden;
+  border-top: 1px solid var(--color-line);
+  background: var(--color-paper);
+}
+
+.canvas-tools {
+  position: absolute;
+  z-index: 5;
+  left: 0.6rem;
+  bottom: 0.6rem;
+  display: flex;
+  align-items: center;
+  gap: 0.25rem;
+}
+
+@media (max-width: 1099px) {
+  .design-workspace {
+    flex-direction: column;
+  }
+
+  .gear-rail,
+  .inspector-rail {
+    width: 100%;
+    max-width: none;
+    min-width: 0;
+    max-height: 16rem;
+    border-right: 0;
+    border-left: 0;
+    border-bottom: 1px solid var(--color-line);
+  }
+
+  .inspector-rail {
+    order: 2;
+    border-bottom: 0;
+    border-top: 1px solid var(--color-line);
+  }
+}

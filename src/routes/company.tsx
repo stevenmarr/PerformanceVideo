@@ -1,6 +1,7 @@
 import { createFileRoute } from "@tanstack/react-router";
 import { useEffect, useState } from "react";
 import { AppShell } from "@/components/app-shell";
+import { PageHeader } from "@/components/ui/kit";
 import { RedirectToSignIn } from "@/lib/auth/gates";
 import { useCurrentUserState } from "@/lib/auth/use-current-user";
 import { getCatalog, saveStudio, type StudioRow } from "@/lib/catalog.functions";
@@ -56,11 +57,11 @@ function CompanyPage() {
 
   return (
     <AppShell>
-      <p className="text-xs font-semibold tracking-[0.22em] text-muted uppercase">Title block</p>
-      <h1 className="mt-2 text-3xl font-semibold tracking-tight">Your company on the drawing</h1>
-      <p className="mt-2 max-w-2xl text-sm text-muted">
-        Performance Video stays on the software. These fields are the event sheet header: company, contact, and who drew it.
-      </p>
+      <PageHeader
+        kicker="Title block"
+        title="Your company on the drawing"
+        lede="Performance Video stays on the software. These fields are the event sheet header: company, contact, and who drew it. Open Account any time to get back here."
+      />
       <form onSubmit={onSubmit} className="mt-8 grid max-w-xl gap-4">
         <Field label="Company name" value={form.companyName} onChange={(value) => set("companyName", value)} />
         <Field label="Address" value={form.address} onChange={(value) => set("address", value)} />
@@ -71,7 +72,7 @@ function CompanyPage() {
         <Field label="Drawn by" value={form.drawnBy} onChange={(value) => set("drawnBy", value)} />
         {error ? <p className="text-sm text-danger">{error}</p> : null}
         {status ? <p className="text-sm">{status}</p> : null}
-        <button type="submit" className="w-fit rounded-full bg-ink px-5 py-3 text-sm font-semibold text-paper">
+        <button type="submit" className="ui-btn ui-btn-primary w-fit">
           Save title block
         </button>
       </form>

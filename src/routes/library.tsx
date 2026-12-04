@@ -1,7 +1,7 @@
 import { createFileRoute } from "@tanstack/react-router";
 import { useEffect, useRef, useState, type FormEvent } from "react";
 import { AppShell } from "@/components/app-shell";
-import { HelpPane } from "@/components/ui/kit";
+import { HelpPane, PageHeader } from "@/components/ui/kit";
 import { HELP } from "@/lib/help/copy";
 import { GearNodeCard } from "@/components/gear-node";
 import { RedirectToSignIn } from "@/lib/auth/gates";
@@ -78,12 +78,11 @@ function LibraryPage() {
 
   return (
     <AppShell>
-      <p className="text-xs font-semibold tracking-[0.22em] text-muted uppercase">Library</p>
-      <h1 className="mt-2 text-3xl font-semibold tracking-tight">Equipment and signals</h1>
-      <p className="mt-2 max-w-2xl text-sm text-muted">
-        Saved models are on the left. Build or edit one on the right, including its connections and how the box will look
-        on the drawing.
-      </p>
+      <PageHeader
+        kicker="Catalog"
+        title="Equipment and signals"
+        lede="This is where you add a manufacturer, a signal, or a model the drawing does not know yet. To place gear on a show, open Design. The gear library there searches this same list."
+      />
       <div className="mt-4 max-w-2xl">
         <HelpPane title="Library">{HELP.library} A custom module shows a brass Custom mark on the drawing. Built-in modules do not.</HelpPane>
       </div>
