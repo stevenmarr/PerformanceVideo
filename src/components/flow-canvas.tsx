@@ -2974,7 +2974,7 @@ function ListSheet({
                 <tr key={index} className="border-t border-line">
                   {row.map((cell, cellIndex) =>
                       header[cellIndex] === "Cable ID" ? null : (
-                      <td key={cellIndex} className={`px-3 py-2 align-top ${header[cellIndex] === "Connection" ? "min-w-[20rem] max-w-xl whitespace-normal" : ""} ${header[cellIndex] === "Note" && cell ? "text-danger" : ""}`}>
+                      <td key={cellIndex} className={`px-3 py-2 align-top ${header[cellIndex] === "Connection" ? "whitespace-nowrap" : ""} ${header[cellIndex] === "Note" && cell ? "text-danger" : ""}`}>
                         {kind === "patch" && onPatch && nodes ? (
                           <PatchCell row={row} index={cellIndex} nodes={nodes} onPatch={onPatch} onCable={onCable} />
                         ) : (
@@ -3011,7 +3011,7 @@ function ListSheet({
                   {cableListed.map((row, index) => (
                     <tr key={index} className="border-t border-line">
                       {row.map((cell, cellIndex) => (
-                        <td key={cellIndex} className={`px-3 py-2 align-top ${cableRows[0][cellIndex] === "Connection" ? "min-w-[20rem] max-w-xl whitespace-normal" : ""} ${cableRows[0][cellIndex] === "Note" && cell ? "text-danger" : ""}`}>
+                        <td key={cellIndex} className={`px-3 py-2 align-top ${cableRows[0][cellIndex] === "Connection" ? "whitespace-nowrap" : ""} ${cableRows[0][cellIndex] === "Note" && cell ? "text-danger" : ""}`}>
                           {cell}
                         </td>
                       ))}
