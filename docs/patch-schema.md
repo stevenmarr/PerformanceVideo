@@ -24,7 +24,7 @@ A show's cables are the drawing's edges. The patch file is that same list, one c
 }
 ```
 
-CSV uses the same field names as the header row.
+CSV uses the same field names as the header row. An optional `line` column is the shop sentence for that cable (`Analog Way Aquilon RS6 Out 1 (HDMI) -> Blackmagic Design ATEM 2 M/E Constellation 4K SDI In 4 (12G-SDI)`). Older files without it still load.
 
 Checks:
 

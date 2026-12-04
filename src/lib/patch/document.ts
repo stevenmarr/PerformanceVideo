@@ -28,6 +28,8 @@ export type PatchConnection = {
   cableLength: string;
   cableLabel: string;
   notes: string;
+  /** Shop line. Optional so older patch files still load. */
+  line?: string;
 };
 
 export type PatchDocument = {
@@ -177,6 +179,7 @@ export function parsePatchDocument(raw: unknown): { document: PatchDocument | nu
     cableLength: String(item?.cableLength ?? ""),
     cableLabel: String(item?.cableLabel ?? ""),
     notes: String(item?.notes ?? ""),
+    line: String(item?.line ?? ""),
   }));
   return { document: { schema: PATCH_SCHEMA, show: String(body.show ?? ""), connections }, error: null };
 }
@@ -195,6 +198,7 @@ const CSV_HEADER = [
   "cableLength",
   "cableLabel",
   "notes",
+  "line",
 ] as const;
 
 function csvCell(value: string): string {
@@ -234,6 +238,7 @@ export function connectionsFromCsv(text: string): { connections: PatchConnection
       cableLength: cell("cableLength"),
       cableLabel: cell("cableLabel"),
       notes: cell("notes"),
+      line: cell("line"),
     };
   });
   return { connections, error: null };

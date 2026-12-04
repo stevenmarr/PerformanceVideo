@@ -49,6 +49,14 @@ import {
   systemUpdateHint,
 } from "@/lib/system-sync";
 import { cableCaution, jackCaution, jackName } from "@/lib/sheets/jacks";
+import {
+  PATCH_COLUMNS,
+  cablePullRows,
+  connectionLine,
+  patchSheetRows,
+  type SheetCable,
+  type SheetDevice,
+} from "@/lib/sheets/patch-sheet";
 import { collapseWarnings, warningLine, rowsWithNote } from "@/lib/sheets/warnings";
 import { ShopPrint } from "@/components/shop-print";
 import { routeEdges } from "@/lib/routing/orthogonal";
@@ -2565,8 +2573,35 @@ export function FlowCanvas({
   );
 }
 
+function sheetDevices(nodes: EquipmentNode[]): SheetDevice[] {
+  return nodes.map((node) => ({
+    id: node.id,
+    unitId: node.data.unitId,
+    manufacturer: node.data.manufacturer,
+    model: node.data.model,
+    deviceType: node.data.deviceType,
+    pins: node.data.pins,
+  }));
+}
+
+function sheetCables(edges: CableEdge[]): SheetCable[] {
+  return edges.map((edge) => ({
+    id: edge.id,
+    source: edge.source,
+    target: edge.target,
+    sourceHandle: edge.sourceHandle,
+    targetHandle: edge.targetHandle,
+    signal: edge.data?.signal,
+    cableType: edge.data?.cableType,
+    length: edge.data?.length,
+    throwdown: edge.data?.throwdown,
+  }));
+}
+
 function patchConnections(nodes: EquipmentNode[], edges: CableEdge[]): PatchConnection[] {
-  return edges.map((edge) => {
+  const devices = sheetDevices(nodes);
+  const cables = sheetCables(edges);
+  return edges.map((edge, index) => {
     const source = nodes.find((node) => node.id === edge.source);
     const target = nodes.find((node) => node.id === edge.target);
     const from = source?.data.pins.find((pin) => pin.id === edge.sourceHandle);
@@ -2585,6 +2620,7 @@ function patchConnections(nodes: EquipmentNode[], edges: CableEdge[]): PatchConn
       cableLength: edge.data?.length ?? "",
       cableLabel: edge.data?.label ?? "",
       notes: edge.data?.notes ?? "",
+      line: connectionLine(devices, cables[index]),
     };
   });
 }
@@ -2607,39 +2643,7 @@ function patchIssues(nodes: EquipmentNode[], edges: CableEdge[]): string[] {
 }
 
 function patchRows(nodes: EquipmentNode[], edges: CableEdge[]): string[][] {
-  const header = [
-    "Unit ID",
-    "In / Out",
-    "Signal",
-    "Output jack",
-    "Unit ID",
-    "In / Out",
-    "Signal",
-    "Input jack",
-    "Cable",
-    "Cable ID",
-    "Note",
-  ];
-  const body = edges.map((edge) => {
-    const source = nodes.find((node) => node.id === edge.source);
-    const target = nodes.find((node) => node.id === edge.target);
-    const from = source?.data.pins.find((pin) => pin.id === edge.sourceHandle);
-    const to = target?.data.pins.find((pin) => pin.id === edge.targetHandle);
-    return [
-      source?.data.unitId ?? "",
-      from ? (from.direction === "input" ? "In" : "Out") : "",
-      from?.signal ?? edge.data?.signal ?? "",
-      from?.label ?? "",
-      target?.data.unitId ?? "",
-      to ? (to.direction === "output" ? "Out" : "In") : "",
-      to?.signal ?? "",
-      to?.label ?? "",
-      formatCable(edge.data?.cableType ?? "", edge.data?.length ?? "", edge.data?.throwdown ?? ""),
-      edge.id,
-      cableCaution(from, to),
-    ];
-  });
-  return [header, ...body];
+  return patchSheetRows(sheetDevices(nodes), sheetCables(edges));
 }
 
 function parseSystemGraph(raw: string | undefined) {
@@ -2700,11 +2704,8 @@ function PatchPop({
           <table className="w-full text-left text-xs">
             <tbody>
               {body.slice(0, 12).map((row) => (
-                <tr key={row[9] || row[3]} className="border-t border-line first:border-t-0">
-                  <td className="px-2 py-1">{row[0]} {row[3]}</td>
-                  <td className="px-2 py-1 text-muted">→</td>
-                  <td className="px-2 py-1">{row[4]} {row[7]}</td>
-                  <td className="px-2 py-1 text-muted">{row[8]}</td>
+                <tr key={row[PATCH_COLUMNS.cableId] || row[PATCH_COLUMNS.connection]} className="border-t border-line first:border-t-0">
+                  <td className="px-2 py-1">{row[PATCH_COLUMNS.connection]}</td>
                 </tr>
               ))}
             </tbody>
@@ -2761,22 +2762,7 @@ function pullRows(nodes: EquipmentNode[]): string[][] {
 }
 
 function pullCableRows(nodes: EquipmentNode[], edges: CableEdge[]): string[][] {
-  const header = ["From", "Output jack", "To", "Input jack", "Cable", "Note"];
-  const body = edges.map((edge) => {
-    const source = nodes.find((node) => node.id === edge.source);
-    const target = nodes.find((node) => node.id === edge.target);
-    const from = source?.data.pins.find((pin) => pin.id === edge.sourceHandle);
-    const to = target?.data.pins.find((pin) => pin.id === edge.targetHandle);
-    return [
-      source?.data.unitId || source?.data.model || edge.source,
-      jackName(from),
-      target?.data.unitId || target?.data.model || edge.target,
-      jackName(to),
-      formatCable(edge.data?.cableType ?? "", edge.data?.length ?? "", edge.data?.throwdown ?? ""),
-      cableCaution(from, to),
-    ];
-  });
-  return [header, ...body];
+  return cablePullRows(sheetDevices(nodes), sheetCables(edges));
 }
 
 function ListSheet({
@@ -2850,7 +2836,7 @@ function ListSheet({
           <h2 className="text-lg font-semibold">{kind === "patch" ? (focusLabel ? `Patch · ${focusLabel}` : "Patch") : "Pull list"}</h2>
           <p className="mt-1 max-w-xl text-sm text-muted">
             {kind === "patch"
-              ? "Each cable names the jack printed on the box. A note means that jack is unverified or its count was never stated."
+              ? "Each cable is one line: the box it leaves, the jack, the signal in parentheses, then the box it hits. A note means that jack is unverified or its count was never stated."
               : "Quantity is how many of that model are on the drawing. The cable pull under it uses the same jack names. A system counts as one, not the boxes inside it."}
           </p>
           {collapsed.length ? (
@@ -2988,7 +2974,7 @@ function ListSheet({
                 <tr key={index} className="border-t border-line">
                   {row.map((cell, cellIndex) =>
                       header[cellIndex] === "Cable ID" ? null : (
-                      <td key={cellIndex} className={`px-3 py-2 align-top ${header[cellIndex] === "Note" && cell ? "text-danger" : ""}`}>
+                      <td key={cellIndex} className={`px-3 py-2 align-top ${header[cellIndex] === "Connection" ? "min-w-[20rem] max-w-xl whitespace-normal" : ""} ${header[cellIndex] === "Note" && cell ? "text-danger" : ""}`}>
                         {kind === "patch" && onPatch && nodes ? (
                           <PatchCell row={row} index={cellIndex} nodes={nodes} onPatch={onPatch} onCable={onCable} />
                         ) : (
@@ -3025,7 +3011,7 @@ function ListSheet({
                   {cableListed.map((row, index) => (
                     <tr key={index} className="border-t border-line">
                       {row.map((cell, cellIndex) => (
-                        <td key={cellIndex} className={`px-3 py-2 align-top ${cableRows[0][cellIndex] === "Note" && cell ? "text-danger" : ""}`}>
+                        <td key={cellIndex} className={`px-3 py-2 align-top ${cableRows[0][cellIndex] === "Connection" ? "min-w-[20rem] max-w-xl whitespace-normal" : ""} ${cableRows[0][cellIndex] === "Note" && cell ? "text-danger" : ""}`}>
                           {cell}
                         </td>
                       ))}
@@ -3065,12 +3051,13 @@ function PatchCell({
   onPatch: (edgeId: string, field: PatchField, value: string) => void;
   onCable?: (edgeId: string, spec: { cableType: string; length: string; throwdown: string }) => void;
 }) {
-  const edgeId = row[9] ?? "";
-  const source = nodes.find((node) => node.data.unitId === row[0]);
-  const target = nodes.find((node) => node.data.unitId === row[4]);
-  if (index === 0 || index === 4) {
-    const field = index === 0 ? "sourceUnit" : "destUnit";
-    const current = index === 0 ? source : target;
+  const edgeId = row[PATCH_COLUMNS.cableId] ?? "";
+  const source = nodes.find((node) => node.data.unitId === row[PATCH_COLUMNS.sourceUnit]);
+  const target = nodes.find((node) => node.data.unitId === row[PATCH_COLUMNS.destUnit]);
+  if (index === PATCH_COLUMNS.connection) return <>{row[index]}</>;
+  if (index === PATCH_COLUMNS.sourceUnit || index === PATCH_COLUMNS.destUnit) {
+    const field = index === PATCH_COLUMNS.sourceUnit ? "sourceUnit" : "destUnit";
+    const current = index === PATCH_COLUMNS.sourceUnit ? source : target;
     return (
       <select
         className="w-full min-w-28 rounded-lg border border-line bg-paper px-2 py-1 text-ink"
@@ -3085,9 +3072,9 @@ function PatchCell({
       </select>
     );
   }
-  if (index === 3 || index === 7) {
-    const field = index === 3 ? "from" : "to";
-    const box = index === 3 ? source : target;
+  if (index === PATCH_COLUMNS.sourceJack || index === PATCH_COLUMNS.destJack) {
+    const field = index === PATCH_COLUMNS.sourceJack ? "from" : "to";
+    const box = index === PATCH_COLUMNS.sourceJack ? source : target;
     const pins = box?.data.pins.filter((pin) => pin.direction === (field === "from" ? "output" : "input")) ?? [];
     return (
       <select
@@ -3103,7 +3090,7 @@ function PatchCell({
       </select>
     );
   }
-  if (index === 8) return <CableAssign row={row} onCable={onCable} />;
+  if (index === PATCH_COLUMNS.cable) return <CableAssign row={row} onCable={onCable} />;
   return <>{row[index]}</>;
 }
 
@@ -3114,12 +3101,12 @@ function CableAssign({
   row: string[];
   onCable?: (edgeId: string, spec: { cableType: string; length: string; throwdown: string }) => void;
 }) {
-  const edgeId = row[9] ?? "";
-  const parts = (row[8] ?? "").split(" · ").map((part) => part.trim()).filter(Boolean);
+  const edgeId = row[PATCH_COLUMNS.cableId] ?? "";
+  const parts = (row[PATCH_COLUMNS.cable] ?? "").split(" · ").map((part) => part.trim()).filter(Boolean);
   const length = parts.find((part) => (CABLE_LENGTHS as readonly string[]).includes(part)) ?? "";
   const throwdown = parts.find((part) => (THROWDOWNS as readonly string[]).includes(part)) ?? "";
   const cableType = parts.filter((part) => part !== length && part !== throwdown).join(" · ");
-  const signal = row[2] || "";
+  const signal = row[PATCH_COLUMNS.sourceSignal] || "";
   function set(next: { cableType: string; length: string; throwdown: string }) {
     onCable?.(edgeId, next.cableType ? next : { cableType: "", length: "", throwdown: "" });
   }
