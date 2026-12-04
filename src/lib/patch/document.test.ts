@@ -71,6 +71,9 @@ describe("patch documents", () => {
     assert.equal(back.error, null);
     assert.equal(back.connections[0]?.signalFormat, "1080p59.94");
     assert.equal(back.connections[0]?.notes, "stage left");
+    const withLine = connectionsToCsv([{ ...connections[0], line: "Camera 2 SDI Out (3G-SDI) -> Switcher In 1 (12G-SDI)" }]);
+    assert.match(withLine.split("\n")[0] ?? "", /line$/);
+    assert.equal(connectionsFromCsv(withLine).connections[0]?.line, "Camera 2 SDI Out (3G-SDI) -> Switcher In 1 (12G-SDI)");
   });
 
   it("names the jack and warns when a cable uses an unverified or unknown-count port", () => {

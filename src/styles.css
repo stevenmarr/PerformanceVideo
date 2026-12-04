@@ -180,6 +180,7 @@
   padding: 2px 4px;
   text-align: left;
   vertical-align: top;
+  overflow-wrap: anywhere;
 }
 
 .shop-print th {

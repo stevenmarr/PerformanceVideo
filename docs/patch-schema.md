@@ -24,7 +24,7 @@ A show's cables are the drawing's edges. The patch file is that same list, one c
 }
 ```
 
-CSV uses the same field names as the header row.
+CSV uses the same field names as the header row. An optional `line` column is the shop sentence for that cable. The words come from the patch-line template in `docs/patch-line.md`. Older files without the column still load.
 
 Checks:
 

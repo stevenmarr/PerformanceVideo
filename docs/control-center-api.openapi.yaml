@@ -1,0 +1,434 @@
+openapi: 3.0.3
+info:
+  title: Performance Video read API
+  version: 1.0.0
+  description: >
+    Read-only show context for Control Center. Authenticate with a per-user
+    key created on the Account page. See docs/control-center-api.md.
+servers:
+  - url: https://performance-video.com/diagram
+    description: Live site. The app is served under /diagram.
+  - url: /
+    description: App root, when nothing is mounted in front of it.
+security:
+  - bearerAuth: []
+  - apiKeyHeader: []
+paths:
+  /api/v1/designs:
+    get:
+      operationId: listDesigns
+      summary: List the caller's shows
+      responses:
+        "200":
+          description: Shows owned by the key's user
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [designs]
+                properties:
+                  designs:
+                    type: array
+                    items:
+                      $ref: "#/components/schemas/DesignSummary"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+  /api/v1/designs/{id}:
+    get:
+      operationId: getDesign
+      summary: One show, plus links to the detail calls
+      parameters:
+        - $ref: "#/components/parameters/DesignId"
+      responses:
+        "200":
+          description: Design metadata
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [design, deviceCount, connectionCount, links]
+                properties:
+                  design:
+                    $ref: "#/components/schemas/DesignInfo"
+                  deviceCount:
+                    type: integer
+                  connectionCount:
+                    type: integer
+                  links:
+                    type: object
+                    additionalProperties:
+                      type: string
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "404":
+          $ref: "#/components/responses/NotFound"
+  /api/v1/designs/{id}/devices:
+    get:
+      operationId: listDevices
+      summary: Devices, ports, and control records
+      parameters:
+        - $ref: "#/components/parameters/DesignId"
+      responses:
+        "200":
+          description: Devices on the drawing
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [designId, devices]
+                properties:
+                  designId:
+                    type: integer
+                  devices:
+                    type: array
+                    items:
+                      $ref: "#/components/schemas/Device"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "404":
+          $ref: "#/components/responses/NotFound"
+  /api/v1/designs/{id}/connections:
+    get:
+      operationId: listConnections
+      summary: Cables, with the signal on each end
+      parameters:
+        - $ref: "#/components/parameters/DesignId"
+      responses:
+        "200":
+          description: Connections
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [designId, connections]
+                properties:
+                  designId:
+                    type: integer
+                  connections:
+                    type: array
+                    items:
+                      $ref: "#/components/schemas/Connection"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "404":
+          $ref: "#/components/responses/NotFound"
+  /api/v1/designs/{id}/crosspoints:
+    get:
+      operationId: listCrosspoints
+      summary: Router and switcher inputs and outputs
+      parameters:
+        - $ref: "#/components/parameters/DesignId"
+      responses:
+        "200":
+          description: Crosspoints
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [designId, crosspoints]
+                properties:
+                  designId:
+                    type: integer
+                  crosspoints:
+                    type: array
+                    items:
+                      $ref: "#/components/schemas/Matrix"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "404":
+          $ref: "#/components/responses/NotFound"
+  /api/v1/designs/{id}/summary:
+    get:
+      operationId: showSummary
+      summary: Devices, connections, and crosspoints in one document
+      parameters:
+        - $ref: "#/components/parameters/DesignId"
+      responses:
+        "200":
+          description: Compact show document
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Show"
+              example:
+                schema: pvllc.show/1.0.0
+                design:
+                  id: 12
+                  name: JPM
+                  updatedAt: "2026-04-12T15:00:00.000Z"
+                  event: JPM
+                  location: Ballroom
+                  date: "2026-04-12"
+                  drawnBy: ""
+                  version: ""
+                devices: []
+                connections: []
+                crosspoints: []
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "404":
+          $ref: "#/components/responses/NotFound"
+  /api/v1/designs/{id}/patch-lines:
+    get:
+      operationId: patchLines
+      summary: Connections as plain text patch lines
+      parameters:
+        - $ref: "#/components/parameters/DesignId"
+      responses:
+        "200":
+          description: One cable per line
+          content:
+            text/plain:
+              schema:
+                type: string
+              example: |
+                Camera 2 SDI Out (3G-SDI) -> Blackmagic Design ATEM 2 M/E Constellation 4K SDI In 4 (12G-SDI)
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "404":
+          $ref: "#/components/responses/NotFound"
+components:
+  securitySchemes:
+    bearerAuth:
+      type: http
+      scheme: bearer
+    apiKeyHeader:
+      type: apiKey
+      in: header
+      name: X-Api-Key
+  parameters:
+    DesignId:
+      name: id
+      in: path
+      required: true
+      schema:
+        type: integer
+  responses:
+    Unauthorized:
+      description: Missing, unknown, or revoked key
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/Error"
+          example:
+            error: unauthorized
+            message: Send a valid API key in the Authorization header.
+    NotFound:
+      description: Missing design, or a design owned by someone else
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/Error"
+  schemas:
+    Error:
+      type: object
+      required: [error, message]
+      properties:
+        error:
+          type: string
+        message:
+          type: string
+    DesignSummary:
+      type: object
+      required: [id, name, updatedAt, event, location, date, deviceCount, connectionCount]
+      properties:
+        id:
+          type: integer
+        name:
+          type: string
+        updatedAt:
+          type: string
+        event:
+          type: string
+        location:
+          type: string
+        date:
+          type: string
+        deviceCount:
+          type: integer
+        connectionCount:
+          type: integer
+    DesignInfo:
+      type: object
+      required: [id, name, updatedAt, event, location, date, drawnBy, version]
+      properties:
+        id:
+          type: integer
+        name:
+          type: string
+        updatedAt:
+          type: string
+        event:
+          type: string
+        location:
+          type: string
+        date:
+          type: string
+        drawnBy:
+          type: string
+        version:
+          type: string
+    Port:
+      type: object
+      required: [id, name, number, direction, signal]
+      properties:
+        id:
+          type: string
+        name:
+          type: string
+        number:
+          type: integer
+        direction:
+          type: string
+          enum: [input, output]
+        signal:
+          type: string
+    Control:
+      type: object
+      required: [name, ip, vlan, protocol, port]
+      properties:
+        name:
+          type: string
+        ip:
+          type: string
+        vlan:
+          type: integer
+          nullable: true
+        protocol:
+          type: string
+        port:
+          type: integer
+          nullable: true
+    Device:
+      type: object
+      required: [id, equipmentId, label, name, manufacturer, model, type, ip, ports, control]
+      properties:
+        id:
+          type: string
+        equipmentId:
+          type: integer
+          nullable: true
+        label:
+          type: string
+        name:
+          type: string
+        manufacturer:
+          type: string
+        model:
+          type: string
+        type:
+          type: string
+        ip:
+          type: string
+        ports:
+          type: array
+          items:
+            $ref: "#/components/schemas/Port"
+        control:
+          type: array
+          items:
+            $ref: "#/components/schemas/Control"
+    End:
+      type: object
+      required: [deviceId, device, portId, port, portNumber, signal]
+      properties:
+        deviceId:
+          type: string
+        device:
+          type: string
+        portId:
+          type: string
+        port:
+          type: string
+        portNumber:
+          type: integer
+          nullable: true
+        signal:
+          type: string
+    Connection:
+      type: object
+      required: [id, line, source, destination]
+      properties:
+        id:
+          type: string
+        line:
+          type: string
+        source:
+          $ref: "#/components/schemas/End"
+        destination:
+          $ref: "#/components/schemas/End"
+    Patch:
+      type: object
+      required: [deviceId, device, port, signal]
+      properties:
+        deviceId:
+          type: string
+        device:
+          type: string
+        port:
+          type: string
+        signal:
+          type: string
+    Matrix:
+      type: object
+      required: [deviceId, name, type, inputs, outputs]
+      properties:
+        deviceId:
+          type: string
+        name:
+          type: string
+        type:
+          type: string
+        inputs:
+          type: array
+          items:
+            type: object
+            required: [name, number, signal, patchedFrom]
+            properties:
+              name:
+                type: string
+              number:
+                type: integer
+              signal:
+                type: string
+              patchedFrom:
+                nullable: true
+                allOf:
+                  - $ref: "#/components/schemas/Patch"
+        outputs:
+          type: array
+          items:
+            type: object
+            required: [name, number, signal, feeds]
+            properties:
+              name:
+                type: string
+              number:
+                type: integer
+              signal:
+                type: string
+              feeds:
+                nullable: true
+                allOf:
+                  - $ref: "#/components/schemas/Patch"
+    Show:
+      type: object
+      required: [schema, design, devices, connections, crosspoints]
+      properties:
+        schema:
+          type: string
+          example: pvllc.show/1.0.0
+        design:
+          $ref: "#/components/schemas/DesignInfo"
+        devices:
+          type: array
+          items:
+            $ref: "#/components/schemas/Device"
+        connections:
+          type: array
+          items:
+            $ref: "#/components/schemas/Connection"
+        crosspoints:
+          type: array
+          items:
+            $ref: "#/components/schemas/Matrix"

@@ -1,6 +1,7 @@
 /** A saved show. Gear inside a system is not stored here; the system is one node. */
 
 import { migratePorts, type NetworkPort } from "./network/schema.ts";
+import { readPatchTemplate, type PatchLineTemplate } from "./sheets/patch-template.ts";
 
 export type DrawingTitle = {
   event: string;
@@ -55,6 +56,8 @@ export type DrawingFile = {
   edges: DrawingEdge[];
   groups: DrawingGroup[];
   cableStyle: CableStyle;
+  /** Set when this show uses its own patch line. Absent means the account default. */
+  patchLine?: PatchLineTemplate | null;
 };
 
 export const EMPTY_TITLE: DrawingTitle = {
@@ -95,5 +98,6 @@ export function asDrawingFile(raw: unknown): DrawingFile {
       : [],
     groups: Array.isArray(file.groups) ? file.groups : [],
     cableStyle: file.cableStyle === "square" ? "square" : "curve",
+    patchLine: readPatchTemplate((file as { patchLine?: unknown }).patchLine),
   };
 }
