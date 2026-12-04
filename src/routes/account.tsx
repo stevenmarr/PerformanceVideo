@@ -1,7 +1,10 @@
 import { createFileRoute, useNavigate } from "@tanstack/react-router";
 import { useEffect, useState } from "react";
 import { AppShell } from "@/components/app-shell";
+import { PatchTemplateEditor, type PatchSample } from "@/components/patch-template-editor";
 import { accountStatus, changeEmail, changePassword } from "@/lib/auth/account.functions";
+import { DEFAULT_PATCH_TEMPLATE, type PatchLineTemplate } from "@/lib/sheets/patch-template";
+import { getPatchTemplate, previewPatchLine, savePatchTemplate } from "@/lib/sheets/template.functions";
 import { RedirectToSignIn } from "@/lib/auth/gates";
 import { useCurrentUserState } from "@/lib/auth/use-current-user";
 
@@ -18,6 +21,8 @@ function AccountPage() {
   const [emailPassword, setEmailPassword] = useState("");
   const [error, setError] = useState("");
   const [note, setNote] = useState("");
+  const [patchTemplate, setPatchTemplate] = useState<PatchLineTemplate>(DEFAULT_PATCH_TEMPLATE);
+  const [patchSamples, setPatchSamples] = useState<PatchSample[]>([]);
 
   useEffect(() => {
     if (!user?.id) return;
@@ -25,6 +30,10 @@ function AccountPage() {
       setForced(status.mustChangePassword);
       setEmail(status.email);
     });
+    void getPatchTemplate().then((result) => setPatchTemplate(result.template)).catch(() => undefined);
+    void previewPatchLine().then((sample) => {
+      setPatchSamples(sample ? [{ ...sample, id: "latest" }] : []);
+    }).catch(() => undefined);
   }, [user?.id]);
 
   if (isPending) {
@@ -39,7 +48,7 @@ function AccountPage() {
   return (
     <AppShell>
       <p className="text-xs font-semibold tracking-[0.22em] text-muted uppercase">Account</p>
-      <h1 className="mt-2 text-3xl font-semibold tracking-tight">{forced ? "Choose a new password" : "Password and email"}</h1>
+      <h1 className="mt-2 text-3xl font-semibold tracking-tight">{forced ? "Choose a new password" : "Account"}</h1>
       {forced ? (
         <p className="mt-2 max-w-xl text-sm">
           This password was set for you. Pick a new one before opening drawings.
@@ -108,6 +117,24 @@ function AccountPage() {
             Save email
           </button>
         </form>
+      ) : null}
+      {!forced ? (
+        <section id="patch-lines" className="mt-10 max-w-4xl">
+          <h2 className="text-lg font-semibold">Patch line</h2>
+          <p className="mt-1 max-w-xl text-sm text-muted">
+            This is the default for every show. A show can keep its own line from Patch, then Line format.
+          </p>
+          <div className="mt-3">
+            <PatchTemplateEditor
+              template={patchTemplate}
+              samples={patchSamples}
+              onSaveDefault={async (next) => {
+                const saved = await savePatchTemplate({ data: next });
+                setPatchTemplate(saved.template);
+              }}
+            />
+          </div>
+        </section>
       ) : null}
     </AppShell>
   );

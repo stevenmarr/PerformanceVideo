@@ -1,7 +1,13 @@
 /** Patch sheet rows. The first column is the one-line cable the shop reads. */
 
 import { formatCable } from "../patch-edit.ts";
-import { formatConnectionLine, type LineEnd } from "./connection-line.ts";
+import {
+  DEFAULT_PATCH_TEMPLATE,
+  renderPatchLine,
+  type LineContext,
+  type LineEnd,
+  type PatchLineTemplate,
+} from "./patch-template.ts";
 import { cableCaution, jackName } from "./jacks.ts";
 
 export type SheetPin = {
@@ -17,6 +23,8 @@ export type SheetDevice = {
   manufacturer?: string | null;
   model?: string | null;
   deviceType?: string | null;
+  notes?: string | null;
+  rack?: string | null;
   pins: SheetPin[];
 };
 
@@ -73,35 +81,74 @@ function pinOf(device: SheetDevice | undefined, pinId: string | null | undefined
   return device.pins.find((pin) => pin.id === pinId);
 }
 
+function portBits(device: SheetDevice | undefined, pin: SheetPin | undefined): { name: string; number: string; direction: string } {
+  if (!pin) return { name: "", number: "", direction: "" };
+  const name = jackName(pin);
+  const direction = pin.direction === "output" ? "output" : pin.direction === "input" ? "input" : "";
+  const trailing = name.match(/(\d+)\s*$/)?.[1] ?? "";
+  let number = trailing;
+  if (!number && direction && device) {
+    const same = device.pins.filter((item) => item.direction === direction);
+    const index = same.findIndex((item) => item === pin || (item.id && item.id === pin.id));
+    if (index >= 0) number = String(index + 1);
+  }
+  return { name, number, direction };
+}
+
 function endOf(device: SheetDevice | undefined, pin: SheetPin | undefined, signal: string): LineEnd {
+  const bits = portBits(device, pin);
   return {
     label: device?.unitId,
     manufacturer: device?.manufacturer,
     model: device?.model,
     deviceType: device?.deviceType,
-    port: jackName(pin),
+    port: bits.name,
+    portNumber: bits.number,
+    direction: bits.direction,
     signal,
+    notes: device?.notes,
+    rack: device?.rack,
   };
 }
 
-export function connectionLine(devices: SheetDevice[], cable: SheetCable): string {
+export function cableContext(devices: SheetDevice[], cable: SheetCable, location = ""): LineContext {
   const source = deviceOf(devices, cable.source);
   const target = deviceOf(devices, cable.target);
   const from = pinOf(source, cable.sourceHandle);
   const to = pinOf(target, cable.targetHandle);
   const sourceSignal = from?.signal?.trim() || cable.signal?.trim() || "";
   const destinationSignal = to?.signal?.trim() || "";
-  return formatConnectionLine(endOf(source, from, sourceSignal), endOf(target, to, destinationSignal));
+  return {
+    source: endOf(source, from, sourceSignal),
+    destination: endOf(target, to, destinationSignal),
+    cable: formatCable(cable.cableType ?? "", cable.length ?? "", cable.throwdown ?? ""),
+    cableId: cable.id,
+    location,
+  };
 }
 
-export function patchSheetRows(devices: SheetDevice[], cables: SheetCable[]): string[][] {
+export function connectionLine(
+  devices: SheetDevice[],
+  cable: SheetCable,
+  template: PatchLineTemplate = DEFAULT_PATCH_TEMPLATE,
+  location = "",
+): string {
+  return renderPatchLine(template, cableContext(devices, cable, location)).text;
+}
+
+export function patchSheetRows(
+  devices: SheetDevice[],
+  cables: SheetCable[],
+  template: PatchLineTemplate = DEFAULT_PATCH_TEMPLATE,
+  location = "",
+): string[][] {
   const body = cables.map((cable) => {
     const source = deviceOf(devices, cable.source);
     const target = deviceOf(devices, cable.target);
     const from = pinOf(source, cable.sourceHandle);
     const to = pinOf(target, cable.targetHandle);
     return [
-      connectionLine(devices, cable),
+      connectionLine(devices, cable, template, location),
       source?.unitId ?? "",
       from ? (from.direction === "input" ? "In" : "Out") : "",
       from?.signal?.trim() || cable.signal?.trim() || "",
@@ -118,14 +165,19 @@ export function patchSheetRows(devices: SheetDevice[], cables: SheetCable[]): st
   return [[...PATCH_HEADER], ...body];
 }
 
-export function cablePullRows(devices: SheetDevice[], cables: SheetCable[]): string[][] {
+export function cablePullRows(
+  devices: SheetDevice[],
+  cables: SheetCable[],
+  template: PatchLineTemplate = DEFAULT_PATCH_TEMPLATE,
+  location = "",
+): string[][] {
   const body = cables.map((cable) => {
     const source = deviceOf(devices, cable.source);
     const target = deviceOf(devices, cable.target);
     const from = pinOf(source, cable.sourceHandle);
     const to = pinOf(target, cable.targetHandle);
     return [
-      connectionLine(devices, cable),
+      connectionLine(devices, cable, template, location),
       source?.unitId || source?.model || cable.source,
       jackName(from),
       target?.unitId || target?.model || cable.target,

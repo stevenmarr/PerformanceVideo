@@ -51,13 +51,17 @@ import {
 import { cableCaution, jackCaution, jackName } from "@/lib/sheets/jacks";
 import {
   PATCH_COLUMNS,
+  cableContext,
   cablePullRows,
   connectionLine,
   patchSheetRows,
   type SheetCable,
   type SheetDevice,
 } from "@/lib/sheets/patch-sheet";
+import { DEFAULT_PATCH_TEMPLATE, type PatchLineTemplate } from "@/lib/sheets/patch-template";
+import { getPatchTemplate, savePatchTemplate } from "@/lib/sheets/template.functions";
 import { collapseWarnings, warningLine, rowsWithNote } from "@/lib/sheets/warnings";
+import { PatchTemplateEditor, type PatchSample } from "@/components/patch-template-editor";
 import { ShopPrint } from "@/components/shop-print";
 import { routeEdges } from "@/lib/routing/orthogonal";
 import { adoptCatalogDevice } from "@/lib/catalog/lookup.functions";
@@ -306,10 +310,12 @@ function toFile(
   groups: ShowGroup[],
   title: DrawingTitle,
   cableStyle: CableStyle,
+  patchLine: PatchLineTemplate | null,
 ): DrawingFile {
   return {
     title,
     cableStyle,
+    ...(patchLine ? { patchLine } : {}),
     nodes: nodes.map((node) => ({
       id: node.id,
       equipmentId: node.data.equipmentId,
@@ -471,6 +477,8 @@ export function FlowCanvas({
   const [name, setName] = useState(drawing.name);
   const [title, setTitle] = useState<DrawingTitle>(drawing.graph.title);
   const [cableStyle, setCableStyle] = useState<CableStyle>(drawing.graph.cableStyle);
+  const [showTemplate, setShowTemplate] = useState<PatchLineTemplate | null>(drawing.graph.patchLine ?? null);
+  const [accountTemplate, setAccountTemplate] = useState<PatchLineTemplate>(DEFAULT_PATCH_TEMPLATE);
   const [measuredJacks, setMeasuredJacks] = useState<JackPoint[]>([]);
   const onMeasuredJacks = useCallback((jacks: JackPoint[]) => setMeasuredJacks(jacks), []);
   const boxes = useMemo(
@@ -561,6 +569,12 @@ export function FlowCanvas({
       return next;
     });
   }
+
+  useEffect(() => {
+    void getPatchTemplate()
+      .then((result) => setAccountTemplate(result.template))
+      .catch(() => undefined);
+  }, []);
 
   useEffect(() => {
     void assistStatus()
@@ -713,6 +727,7 @@ export function FlowCanvas({
   const titleRef = useRef(title);
   const nameRef = useRef(name);
   const cableStyleRef = useRef(cableStyle);
+  const showTemplateRef = useRef(showTemplate);
   const insideRef = useRef(inside);
   const drawingIdRef = useRef(drawingId);
   const marqueeRef = useRef<MarqueeGesture | null>(null);
@@ -763,6 +778,7 @@ export function FlowCanvas({
   titleRef.current = title;
   nameRef.current = name;
   cableStyleRef.current = cableStyle;
+  showTemplateRef.current = showTemplate;
   insideRef.current = inside;
   drawingIdRef.current = drawingId;
 
@@ -1163,7 +1179,7 @@ export function FlowCanvas({
   const mountedRef = useRef(true);
 
   function currentGraph() {
-    return toFile(nodesRef.current, edgesRef.current, groupsRef.current, titleRef.current, cableStyleRef.current);
+    return toFile(nodesRef.current, edgesRef.current, groupsRef.current, titleRef.current, cableStyleRef.current, showTemplateRef.current);
   }
 
   function currentSnapshot() {
@@ -1297,7 +1313,7 @@ export function FlowCanvas({
     const snap = JSON.stringify({
       id: drawingId,
       name,
-      graph: toFile(nodes, edges, showGroups, title, cableStyle),
+      graph: toFile(nodes, edges, showGroups, title, cableStyle, showTemplate),
       inside: inside?.equipmentId ?? null,
     });
     if (!primedSaveRef.current) {
@@ -1317,7 +1333,7 @@ export function FlowCanvas({
         saveTimerRef.current = null;
       }
     };
-  }, [nodes, edges, name, title, showGroups, cableStyle, inside, drawingId, readOnly]);
+  }, [nodes, edges, name, title, showGroups, cableStyle, showTemplate, inside, drawingId, readOnly]);
 
   useEffect(() => {
     const flush = () => {
@@ -1609,9 +1625,15 @@ export function FlowCanvas({
   const canvasFrame = useRef<HTMLDivElement>(null);
   const focusIds = patchFocus ? new Set(patchFocus.nodeIds) : null;
   const patchEdges = focusIds ? edges.filter((edge) => focusIds.has(edge.source) || focusIds.has(edge.target)) : edges;
-  const patch = patchRows(nodes, patchEdges);
+  const lineTemplate = showTemplate ?? accountTemplate;
+  const patch = patchRows(nodes, patchEdges, lineTemplate, title.location);
   const pull = pullRows(nodes);
-  const pullCables = pullCableRows(nodes, edges);
+  const pullCables = pullCableRows(nodes, edges, lineTemplate, title.location);
+  const patchSamples: PatchSample[] = sheetCables(edges).map((cable) => {
+    const context = cableContext(sheetDevices(nodes), cable, title.location);
+    const summary = `${context.source.label || context.source.model || "Source"} ${context.source.port} → ${context.destination.label || context.destination.model || "Destination"} ${context.destination.port}`.replace(/\s+/g, " ").trim();
+    return { ...context, id: cable.id, summary, showName: name };
+  });
   const fileSlug = slugName(name);
   const patchSlug = patchFocus ? `${fileSlug}-${slugName(patchFocus.label)}-patch.csv` : `${fileSlug}-patch.csv`;
   const titleLine = [title.event, title.location, title.date, title.drawnBy, title.version ? `v${title.version}` : ""]
@@ -2350,8 +2372,20 @@ export function FlowCanvas({
             onCable={applyCableSpec}
             onApplyCsv={applyCableFile}
             issues={sheet === "patch" ? patchIssues(nodes, edges) : []}
-            patchJson={JSON.stringify(patchDocument(name, patchConnections(nodes, edges)), null, 2)}
-            patchCsv={connectionsToCsv(patchConnections(nodes, edges))}
+            patchJson={JSON.stringify(patchDocument(name, patchConnections(nodes, edges, lineTemplate, title.location)), null, 2)}
+            patchCsv={connectionsToCsv(patchConnections(nodes, edges, lineTemplate, title.location))}
+            lineTemplate={lineTemplate}
+            usingShowOverride={showTemplate != null}
+            patchSamples={patchSamples}
+            onSaveShowTemplate={(next) => {
+              setShowTemplate(next);
+              setHint(next ? "This show has its own patch line." : "This show uses your account patch line.");
+            }}
+            onSaveAccountTemplate={async (next) => {
+              const saved = await savePatchTemplate({ data: next });
+              setAccountTemplate(saved.template);
+              setHint("Saved as your default patch line.");
+            }}
             onImportJson={(text) => {
               let raw: unknown;
               try {
@@ -2395,6 +2429,8 @@ export function FlowCanvas({
             rows={patchRows(
               nodes,
               edges.filter((edge) => patchPop.nodeIds.includes(edge.source) || patchPop.nodeIds.includes(edge.target)),
+              lineTemplate,
+              title.location,
             )}
             filename={`${fileSlug}-${slugName(patchPop.label)}-patch.csv`}
             onOpen={() => openPatchPage(patchPop.label, patchPop.nodeIds)}
@@ -2580,6 +2616,7 @@ function sheetDevices(nodes: EquipmentNode[]): SheetDevice[] {
     manufacturer: node.data.manufacturer,
     model: node.data.model,
     deviceType: node.data.deviceType,
+    notes: node.data.specialNotes,
     pins: node.data.pins,
   }));
 }
@@ -2598,7 +2635,12 @@ function sheetCables(edges: CableEdge[]): SheetCable[] {
   }));
 }
 
-function patchConnections(nodes: EquipmentNode[], edges: CableEdge[]): PatchConnection[] {
+function patchConnections(
+  nodes: EquipmentNode[],
+  edges: CableEdge[],
+  template: PatchLineTemplate = DEFAULT_PATCH_TEMPLATE,
+  location = "",
+): PatchConnection[] {
   const devices = sheetDevices(nodes);
   const cables = sheetCables(edges);
   return edges.map((edge, index) => {
@@ -2620,7 +2662,7 @@ function patchConnections(nodes: EquipmentNode[], edges: CableEdge[]): PatchConn
       cableLength: edge.data?.length ?? "",
       cableLabel: edge.data?.label ?? "",
       notes: edge.data?.notes ?? "",
-      line: connectionLine(devices, cables[index]),
+      line: connectionLine(devices, cables[index] ?? { id: edge.id, source: edge.source, target: edge.target }, template, location),
     };
   });
 }
@@ -2642,8 +2684,13 @@ function patchIssues(nodes: EquipmentNode[], edges: CableEdge[]): string[] {
   return validatePatch(patchConnections(nodes, edges), ports).map((issue) => issue.message);
 }
 
-function patchRows(nodes: EquipmentNode[], edges: CableEdge[]): string[][] {
-  return patchSheetRows(sheetDevices(nodes), sheetCables(edges));
+function patchRows(
+  nodes: EquipmentNode[],
+  edges: CableEdge[],
+  template: PatchLineTemplate = DEFAULT_PATCH_TEMPLATE,
+  location = "",
+): string[][] {
+  return patchSheetRows(sheetDevices(nodes), sheetCables(edges), template, location);
 }
 
 function parseSystemGraph(raw: string | undefined) {
@@ -2761,8 +2808,13 @@ function pullRows(nodes: EquipmentNode[]): string[][] {
   return [["Quantity", "Model", "Unit IDs"], ...list.map((row) => [String(row.ids.length), row.model, row.ids.join(", ")])];
 }
 
-function pullCableRows(nodes: EquipmentNode[], edges: CableEdge[]): string[][] {
-  return cablePullRows(sheetDevices(nodes), sheetCables(edges));
+function pullCableRows(
+  nodes: EquipmentNode[],
+  edges: CableEdge[],
+  template: PatchLineTemplate = DEFAULT_PATCH_TEMPLATE,
+  location = "",
+): string[][] {
+  return cablePullRows(sheetDevices(nodes), sheetCables(edges), template, location);
 }
 
 function ListSheet({
@@ -2786,6 +2838,11 @@ function ListSheet({
   show,
   printPatch,
   printCables,
+  lineTemplate,
+  usingShowOverride,
+  patchSamples,
+  onSaveShowTemplate,
+  onSaveAccountTemplate,
 }: {
   kind: "patch" | "pull";
   title: DrawingTitle;
@@ -2807,12 +2864,18 @@ function ListSheet({
   show: string;
   printPatch: string[][];
   printCables: string[][];
+  lineTemplate?: PatchLineTemplate;
+  usingShowOverride?: boolean;
+  patchSamples?: PatchSample[];
+  onSaveShowTemplate?: (template: PatchLineTemplate | null) => void;
+  onSaveAccountTemplate?: (template: PatchLineTemplate) => Promise<void> | void;
 }) {
   const header = rows[0] ?? [];
   const source = rows.slice(1);
   const [sort, setSort] = useState<{ index: number; dir: "asc" | "desc" }>({ index: 0, dir: "asc" });
   const [flaggedOnly, setFlaggedOnly] = useState(false);
   const [preview, setPreview] = useState(false);
+  const [formatOpen, setFormatOpen] = useState(false);
   const body = [...source].sort((a, b) => compareCells(a[sort.index] ?? "", b[sort.index] ?? "") * (sort.dir === "asc" ? 1 : -1));
   const noteAt = header.indexOf("Note");
   const listed = flaggedOnly && kind === "patch" && noteAt >= 0 ? body.filter((row) => (row[noteAt] ?? "").trim()) : body;
@@ -2875,6 +2938,15 @@ function ListSheet({
           <button type="button" className="rounded-full border border-line px-4 py-2 text-sm" onClick={() => setPreview(true)}>
             Print
           </button>
+          {kind === "patch" && lineTemplate && onSaveShowTemplate ? (
+            <button
+              type="button"
+              className={`rounded-full px-4 py-2 text-sm font-semibold ${formatOpen ? "bg-ink text-paper" : "border border-line"}`}
+              onClick={() => setFormatOpen((current) => !current)}
+            >
+              Line format
+            </button>
+          ) : null}
           {focusLabel && onClearFocus ? (
             <button type="button" className="rounded-full border border-line px-4 py-2 text-sm" onClick={onClearFocus}>
               Whole drawing
@@ -2948,6 +3020,18 @@ function ListSheet({
           </label>
         ))}
       </div>
+      {formatOpen && lineTemplate && onSaveShowTemplate ? (
+        <div className="mb-4">
+          <PatchTemplateEditor
+            template={lineTemplate}
+            samples={patchSamples ?? []}
+            usingShowOverride={usingShowOverride}
+            onSaveShow={onSaveShowTemplate}
+            onSaveDefault={onSaveAccountTemplate}
+            onUseDefault={usingShowOverride ? () => onSaveShowTemplate(null) : undefined}
+          />
+        </div>
+      ) : null}
       {listed.length === 0 ? (
         <p className="text-sm text-muted">
           {flaggedOnly && kind === "patch" ? "No flagged cables." : kind === "patch" ? "No cables yet." : "Nothing placed yet."}

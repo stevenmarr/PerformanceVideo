@@ -6,7 +6,7 @@ export const HELP = {
   library: "Your saved models. Built-in modules ship with the app. Custom modules are ones you built.",
   network: "One row per NIC. Management is the web page or controller, media is Dante or 2110, control is VISCA, PJLink, or ATEM.",
   signal: "Pick the source. The path adds each box's delay. A number you type replaces the estimate.",
-  patch: "Each cable is one line: the box it leaves, the jack, the signal, then the box it hits. Sort a column, or show flagged cables only.",
+  patch: "Each cable is one line. Line format, on this page or under Account, is where you change the words. Sort a column, or show flagged cables only.",
   undo: "Undo the last place, cable, or delete. Ctrl+Z. Redo is Ctrl+Shift+Z.",
   redo: "Put back what you just undid.",
   square: "Cables turn at 90 degrees, the way a shop drawing is drafted. Click again for curves.",

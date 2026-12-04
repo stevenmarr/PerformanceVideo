@@ -61,11 +61,11 @@ describe("patch sheet rows", () => {
     assert.deepEqual(rows[0], [...PATCH_HEADER]);
     assert.equal(
       rows[1][PATCH_COLUMNS.connection],
-      "Camera 2 SDI Out (3G-SDI) -> Analog Way Aquilon RS6 In 1 (12G-SDI)",
+      "Panasonic AW-HE130 Output 1 (3G-SDI) -> Analog Way Aquilon RS6 Input 1 (12G-SDI)",
     );
     assert.equal(
       rows[2][PATCH_COLUMNS.connection],
-      "Analog Way Aquilon RS6 Out 1 (HDMI) -> Blackmagic Design ATEM 2 M/E Constellation 4K SDI In 4 (12G-SDI)",
+      "Analog Way Aquilon RS6 Output 1 (HDMI) -> Blackmagic Design ATEM 2 M/E Constellation 4K Input 4 (12G-SDI)",
     );
     assert.equal(rows[1][PATCH_COLUMNS.sourceUnit], "Camera 2");
     assert.equal(rows[1][PATCH_COLUMNS.sourceJack], "SDI Out");
@@ -81,7 +81,7 @@ describe("patch sheet rows", () => {
     const open = rows[3][PATCH_COLUMNS.connection];
     assert.equal(open.includes("undefined"), false);
     assert.equal(open.includes("()"), false);
-    assert.match(open, /^Analog Way Aquilon RS6 ->$/);
+    assert.equal(open, "Analog Way Aquilon RS6");
   });
 
   it("still isolates flagged rows by the Note column", () => {
@@ -106,6 +106,6 @@ describe("patch sheet rows", () => {
   it("puts the same line on the cable pull", () => {
     const rows = cablePullRows(devices, cables.slice(0, 1));
     assert.deepEqual(rows[0], [...CABLE_PULL_HEADER]);
-    assert.equal(rows[1][0], "Camera 2 SDI Out (3G-SDI) -> Analog Way Aquilon RS6 In 1 (12G-SDI)");
+    assert.equal(rows[1][0], "Panasonic AW-HE130 Output 1 (3G-SDI) -> Analog Way Aquilon RS6 Input 1 (12G-SDI)");
   });
 });

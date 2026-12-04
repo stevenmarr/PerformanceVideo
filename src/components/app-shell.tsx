@@ -125,7 +125,7 @@ export function AppShell({ children, bleed = false }: { children: ReactNode; ble
             ) : user ? (
               <div className="flex items-center gap-2">
                 <Link to="/account" className="rounded-full px-3 py-2 text-sm text-muted hover:text-ink">
-                  Password
+                  Account
                 </Link>
                 <UserButton />
               </div>
